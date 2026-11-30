@@ -144,6 +144,8 @@ export const SosRequestsView: React.FC<SosRequestsViewProps> = ({ onOpenMap, use
     title?: string;
   } | null>(null);
   const [selectedSosDetail, setSelectedSosDetail] = useState<SosRequestItem | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // State phục vụ modal nhận SOS hotline thủ công (UC-L02)
   const [showHotlineModal, setShowHotlineModal] = useState(false);
@@ -834,7 +836,18 @@ export const SosRequestsView: React.FC<SosRequestsViewProps> = ({ onOpenMap, use
     return true;
   });
 
-  const sosSelection = useTableSelection(filteredSosList.map((s) => s._id));
+  const totalPages = Math.max(1, Math.ceil(filteredSosList.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedSosList = filteredSosList.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [triageFilter, progressFilter, searchQuery, adminAreaFilter]);
+
+  const sosSelection = useTableSelection(
+    paginatedSosList.map((s) => s._id),
+    filteredSosList.map((s) => s._id)
+  );
 
   const handleExportSosExcel = (onlySelected = false) => {
     const targetRows = onlySelected
@@ -1121,12 +1134,12 @@ export const SosRequestsView: React.FC<SosRequestsViewProps> = ({ onOpenMap, use
                   />
                 </th>
                 <th style={{ width: '14%' }}>Mã sự cố</th>
-                <th style={{ width: '18%' }}>Người dân &amp; Liên hệ</th>
-                <th style={{ width: '20%' }}>Địa điểm hiện trường</th>
+                <th style={{ width: '21%' }}>Người dân &amp; Liên hệ</th>
+                <th style={{ width: '18%' }}>Địa điểm hiện trường</th>
                 <th style={{ width: '9%' }}>Nạn nhân</th>
                 <th style={{ width: '15%' }}>Đội phụ trách</th>
                 <th style={{ width: '13%', textAlign: 'center' }}>Tiến trình</th>
-                <th style={{ width: '11%', textAlign: 'center' }}>Thao tác</th>
+                <th style={{ width: '10%', textAlign: 'center' }}>Thao tác</th>
               </tr>
             </thead>
             <tbody>
@@ -1180,7 +1193,7 @@ export const SosRequestsView: React.FC<SosRequestsViewProps> = ({ onOpenMap, use
                   </td>
                 </tr>
               ) : (
-                filteredSosList.map((sos) => {
+                paginatedSosList.map((sos) => {
                   const citizenInfo = typeof sos.citizenId === 'object' && sos.citizenId !== null ? sos.citizenId : null;
                   const citizenName = citizenInfo?.fullName || 'Người dân';
                   const citizenPhone = citizenInfo?.phone;
@@ -1473,6 +1486,79 @@ export const SosRequestsView: React.FC<SosRequestsViewProps> = ({ onOpenMap, use
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Thanh phân trang & tổng số người cần cứu ở chân bảng */}
+        <div className="sos-pagination">
+          <div className="sos-pagination-left">
+            <span>
+              Hiển thị{' '}
+              <strong>
+                {filteredSosList.length > 0 ? (safePage - 1) * pageSize + 1 : 0}
+              </strong>{' '}
+              -{' '}
+              <strong>
+                {Math.min(safePage * pageSize, filteredSosList.length)}
+              </strong>{' '}
+              trên tổng số <strong>{filteredSosList.length}</strong> yêu cầu · Tổng{' '}
+              <strong>{activeVictims}</strong> người cần cứu
+            </span>
+
+            <select
+              className="sos-page-size-select"
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setCurrentPage(1);
+              }}
+            >
+              <option value={10}>10 dòng / trang</option>
+              <option value={20}>20 dòng / trang</option>
+              <option value={50}>50 dòng / trang</option>
+            </select>
+          </div>
+
+          <div className="sos-pagination-nav">
+            <button
+              type="button"
+              className="sos-page-btn"
+              disabled={safePage <= 1}
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              title="Trang trước"
+            >
+              <ChevronLeft size={14} />
+            </button>
+
+            {Array.from({ length: totalPages }, (_, i) => i + 1).map((pg) => {
+              if (
+                pg === 1 ||
+                pg === totalPages ||
+                (pg >= safePage - 1 && pg <= safePage + 1)
+              ) {
+                return (
+                  <button
+                    key={pg}
+                    type="button"
+                    className={'sos-page-btn ' + (pg === safePage ? 'active' : '')}
+                    onClick={() => setCurrentPage(pg)}
+                  >
+                    {pg}
+                  </button>
+                );
+              }
+              return null;
+            })}
+
+            <button
+              type="button"
+              className="sos-page-btn"
+              disabled={safePage >= totalPages}
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              title="Trang sau"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
         </div>
       </div>
 
