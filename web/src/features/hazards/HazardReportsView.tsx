@@ -15,8 +15,14 @@ import {
   Compass,
   XCircle,
   Clock,
-  FileSpreadsheet
 } from 'lucide-react';
+import {
+  ExcelExportButton,
+  TableBulkActionBar,
+  TableRowCheckbox,
+  TableSelectAllCheckbox,
+  runBulkOperation,
+} from '@/components/common/TableBulkKit';
 import {
   exportWorkbookSheets,
   buildSheetFormHeader,
@@ -38,7 +44,7 @@ import {
 } from '@/api';
 import { MultiImageUploader } from '@/components/common/MultiImageUploader';
 import { PhotoLightboxModal, type PhotoLightboxState } from '@/components/common/PhotoLightboxModal';
-import { SearchableSelect } from '@/components/common/SearchableSelect';
+import { DaNangAreaSelect } from '@/components/common/DaNangAreaSelect';
 import {
   appendPendingImageFiles,
   removePendingImageItem,
@@ -47,6 +53,8 @@ import {
   type PendingUploadImage,
 } from '@/utils/imageUpload';
 import { LocationSearchMapPicker } from '@/components/common/LocationSearchMapPicker';
+import { DetailSheet } from '@/components/common/DetailSheet';
+import { SyncLogoLoader } from '@/components/common/SyncLogoLoader';
 import { domainDService, JURISDICTION_CONFIGS, type JurisdictionConfig } from '@/services/domainDService';
 import { useGlobalModals } from '@/hooks/useGlobalModals';
 import {
@@ -61,10 +69,10 @@ const HAZARD_SELECT_STYLE: React.CSSProperties = {
   width: '100%',
   padding: '8px 10px',
   borderRadius: '6px',
-  border: '1px solid #cbd5e1',
+  border: '1px solid var(--dm-border-strong)',
   fontSize: '12.5px',
-  color: '#0f172a',
-  background: '#ffffff',
+  color: 'var(--dm-text-strong)',
+  background: 'var(--dm-surface)',
   boxSizing: 'border-box',
 };
 
@@ -82,8 +90,8 @@ const renderSeveritySelector = (
   onSelect: (next: HazardSeverityLevel) => void
 ) => (
   <div>
-    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
-      Mức độ nguy cấp <span style={{ color: '#dc2626' }}>*</span>
+    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
+      Mức độ nguy cấp <span style={{ color: 'var(--dm-red-text)' }}>*</span>
     </label>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
       {HAZARD_SEVERITY_OPTIONS.map((s) => {
@@ -98,9 +106,9 @@ const renderSeveritySelector = (
               justifyContent: 'center',
               padding: '7px 4px',
               fontSize: '11.5px',
-              background: isSel ? '#0284c7' : '#ffffff',
-              color: isSel ? '#ffffff' : '#334155',
-              borderColor: isSel ? '#0284c7' : '#cbd5e1',
+              background: isSel ? '#0284c7' : 'var(--dm-surface)',
+              color: isSel ? '#ffffff' : 'var(--dm-text-secondary)',
+              borderColor: isSel ? '#0284c7' : 'var(--dm-border-strong)',
               fontWeight: isSel ? 700 : 500,
             }}
           >
@@ -127,7 +135,7 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
 }) => {
   const { showToast, setConfirmModal, setConfirmPromptValue, renderGlobalModals } = useGlobalModals();
   const [areas, setAreas] = useState<AdministrativeAreaItem[]>(propAreas);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [refreshIndex, setRefreshIndex] = useState(0);
   const refreshData = () => setRefreshIndex((prev) => prev + 1);
 
@@ -730,12 +738,12 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
 
     const renderSortIcon = (field: 'createdAt' | 'severity' | 'title' | 'district' | 'address' | 'status') => {
       if (hazardSortField !== field) {
-        return <ArrowUpDown size={12} style={{ color: '#94a3b8', marginLeft: '6px', opacity: 0.6 }} />;
+        return <ArrowUpDown size={12} style={{ color: 'var(--dm-text-muted)', marginLeft: '6px', opacity: 0.6 }} />;
       }
       return hazardSortOrder === 'asc' ? (
-        <ArrowUp size={12} style={{ color: '#0284c7', marginLeft: '6px' }} />
+        <ArrowUp size={12} style={{ color: 'var(--dm-blue-text)', marginLeft: '6px' }} />
       ) : (
-        <ArrowDown size={12} style={{ color: '#0284c7', marginLeft: '6px' }} />
+        <ArrowDown size={12} style={{ color: 'var(--dm-blue-text)', marginLeft: '6px' }} />
       );
     };
 
@@ -761,13 +769,13 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
     const getSeverityBadge = (severity: string) => {
       switch (severity) {
         case 'CRITICAL':
-          return { label: 'Cực kỳ nguy cấp', bg: '#fef2f2', color: '#b91c1c', border: '#fecaca' };
+          return { label: 'Cực kỳ nguy cấp', bg: 'var(--dm-red-bg)', color: 'var(--dm-red-text)', border: 'var(--dm-red-border)' };
         case 'HIGH':
-          return { label: 'Mức độ cao', bg: '#fff7ed', color: '#c2410c', border: '#fed7aa' };
+          return { label: 'Mức độ cao', bg: 'var(--dm-orange-bg)', color: 'var(--dm-orange-text)', border: 'var(--dm-orange-border)' };
         case 'MEDIUM':
-          return { label: 'Trung bình', bg: '#fefce8', color: '#854d0e', border: '#fef08a' };
+          return { label: 'Trung bình', bg: 'var(--dm-amber-bg)', color: 'var(--dm-amber-text)', border: 'var(--dm-amber-border)' };
         default:
-          return { label: 'Mức thấp', bg: '#f8fafc', color: '#475569', border: '#e2e8f0' };
+          return { label: 'Mức thấp', bg: 'var(--dm-surface-subtle)', color: 'var(--dm-text-secondary)', border: 'var(--dm-border)' };
       }
     };
 
@@ -783,8 +791,11 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
       }
     };
 
-    const handleExportHazardsExcel = () => {
-      if (sortedReports.length === 0) {
+    const handleExportHazardsExcel = (onlySelected = false) => {
+      const targetList = onlySelected
+        ? sortedReports.filter((r) => selectedHazardIds.includes(r._id))
+        : sortedReports;
+      if (targetList.length === 0) {
         showToast('Chưa có điểm nguy hiểm nào để xuất file Excel!', 'error');
         return;
       }
@@ -817,7 +828,7 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
       let rejectedCount = 0;
       let highSeverityCount = 0;
 
-      const dataMatrix = sortedReports.map((r, idx) => {
+      const dataMatrix = targetList.map((r, idx) => {
         const typeCfg = getHazardTypeConfig(r.hazardType, r.customHazardType);
         const sevCfg = getSeverityBadge(r.severity);
         const reporterName = typeof r.reportedBy === 'object' ? (r.reportedBy?.fullName || 'Người dân') : 'Hệ thống';
@@ -854,10 +865,10 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
 
       const { rows, merges } = buildSheetFormHeader(
         'BÁO CÁO ĐIỂM NGUY HIỂM & HIỆN TRƯỜNG THIÊN TAI — HỆ THỐNG CỨU HỘ KHẨN CẤP (SOS)',
-        `Thời gian xuất: ${formatDateVi(new Date().toISOString())} | Tổng số điểm nguy hiểm: ${sortedReports.length}`,
+        `Thời gian xuất: ${formatDateVi(new Date().toISOString())} | Tổng số điểm nguy hiểm: ${targetList.length}`,
         headers.length,
         [
-          ['Đơn vị xuất báo cáo', user?.fullName || 'Quản trị viên SOS', 'Tổng số điểm nguy hiểm', sortedReports.length],
+          ['Đơn vị xuất báo cáo', user?.fullName || 'Quản trị viên SOS', 'Tổng số điểm nguy hiểm', targetList.length],
           ['Đã duyệt hiển thị', approvedCount, 'Chờ thẩm định', pendingCount],
           ['Đã từ chối', rejectedCount, 'Mức độ Rất cao / Cao', highSeverityCount],
         ]
@@ -865,7 +876,7 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
 
       appendDataTable(rows, headers, dataMatrix, [
         'TỔNG',
-        `${sortedReports.length} điểm nguy hiểm`,
+        `${targetList.length} điểm nguy hiểm`,
         '',
         `Cao/Rất cao: ${highSeverityCount}`,
         `Duyệt: ${approvedCount} | Chờ: ${pendingCount}`,
@@ -890,7 +901,7 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
         ],
         `Bao_cao_diem_nguy_hiem_${new Date().toISOString().slice(0, 10)}.xlsx`
       );
-      showToast(`Đã xuất ${sortedReports.length} điểm nguy hiểm ra file Excel!`, 'success');
+      showToast(`Đã xuất ${targetList.length} điểm nguy hiểm ra file Excel!`, 'success');
     };
 
     const notifyInvalidImageFile = () => {
@@ -911,9 +922,9 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
       setIsCreateHazardOpen(false);
     };
 
-    // Mở Form thẩm định & chuẩn hóa thông tin điểm nguy hiểm (Tự động ẩn form chi tiết)
+    // Mở Form thẩm định & chuẩn hóa thông tin điểm nguy hiểm ngay trong DetailSheet
     const handleOpenReviewModal = (hazard: HazardReportItem) => {
-      setDetailHazard(null);
+      setDetailHazard(hazard);
       setReviewingHazard(hazard);
       setEditTitle(hazard.title || '');
       setEditHazardType(hazard.hazardType || 'FLOOD');
@@ -1445,83 +1456,62 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
       });
     };
 
-    // Xóa vĩnh viễn hàng loạt các điểm nguy hiểm đã chọn
-    const handleBulkDeleteHazards = () => {
+    // Đóng / Từ chối hàng loạt điểm nguy hiểm đã chọn (xác nhận bởi TableBulkActionBar)
+    const handleBulkRejectHazards = async () => {
       if (selectedHazardIds.length === 0) return;
-      const count = selectedHazardIds.length;
-      setConfirmModal({
-        isOpen: true,
-        title: `Xác nhận xóa vĩnh viễn ${count} điểm nguy hiểm đã chọn`,
-        message: `Bạn có chắc chắn muốn xóa vĩnh viễn ${count} điểm nguy hiểm đã chọn không? Thao tác này sẽ gỡ bỏ dữ liệu hoàn toàn khỏi cơ sở dữ liệu và bản đồ cứu trợ.`,
-        type: 'danger',
-        confirmText: `Xác nhận xóa vĩnh viễn (${count})`,
-        cancelText: 'Hủy bỏ',
-        onConfirm: async () => {
-          setIsBulkHazardAction(true);
-          try {
-            let successCount = 0;
-            let failCount = 0;
-            await Promise.allSettled(
-              selectedHazardIds.map(async (id) => {
-                try {
-                  const res = await deleteHazardReport(id);
-                  if (res.success) {
-                    successCount++;
-                  } else {
-                    failCount++;
-                  }
-                } catch {
-                  failCount++;
-                }
-              })
-            );
-            const deletedIdSet = new Set(selectedHazardIds);
-            setHazardReports((prev) => prev.filter((r) => !deletedIdSet.has(r._id)));
-            if (detailHazard && deletedIdSet.has(detailHazard._id)) {
-              setDetailHazard(null);
-            }
-            setSelectedHazardIds([]);
-            refreshData();
-            window.dispatchEvent(new CustomEvent('sos_data_updated'));
-            setConfirmModal((c) => ({ ...c, isOpen: false }));
-            if (failCount === 0) {
-              showToast(`✅ Đã xóa vĩnh viễn ${successCount} điểm nguy hiểm thành công!`, 'success');
-            } else {
-              showToast(`⚠️ Đã xóa ${successCount} điểm, ${failCount} điểm thất bại.`, 'warning');
-            }
-          } catch (err: any) {
-            showToast('❌ Có lỗi khi xóa hàng loạt: ' + (err.message || 'Lỗi không xác định'), 'error');
-          } finally {
-            setIsBulkHazardAction(false);
+      setIsBulkHazardAction(true);
+      try {
+        const ids = [...selectedHazardIds];
+        const { succeeded, failed } = await runBulkOperation(ids, (id) =>
+          reviewHazardReport(id, 'REJECTED', 'Đã đóng / từ chối hàng loạt')
+        );
+        if (succeeded.length > 0) {
+          showToast(`✅ Đã đóng / từ chối ${succeeded.length} điểm nguy hiểm!`, 'success');
+        }
+        if (failed.length > 0) {
+          showToast(`⚠️ Không thể đóng ${failed.length} điểm nguy hiểm.`, 'warning');
+        }
+        setSelectedHazardIds([]);
+        refreshData();
+        window.dispatchEvent(new CustomEvent('sos_data_updated'));
+      } finally {
+        setIsBulkHazardAction(false);
+      }
+    };
+
+    // Xóa vĩnh viễn hàng loạt các điểm nguy hiểm đã chọn (xác nhận bởi TableBulkActionBar)
+    const handleBulkDeleteHazards = async () => {
+      if (selectedHazardIds.length === 0) return;
+      setIsBulkHazardAction(true);
+      try {
+        const ids = [...selectedHazardIds];
+        const { succeeded, failed } = await runBulkOperation(ids, (id) => deleteHazardReport(id));
+        if (succeeded.length > 0) {
+          const deletedIdSet = new Set(succeeded);
+          setHazardReports((prev) => prev.filter((r) => !deletedIdSet.has(r._id)));
+          if (detailHazard && deletedIdSet.has(detailHazard._id)) {
+            setDetailHazard(null);
           }
-        },
-      });
+          showToast(`✅ Đã xóa vĩnh viễn ${succeeded.length} điểm nguy hiểm!`, 'success');
+        }
+        if (failed.length > 0) {
+          showToast(`⚠️ Không thể xóa ${failed.length} điểm nguy hiểm.`, 'warning');
+        }
+        setSelectedHazardIds([]);
+        refreshData();
+        window.dispatchEvent(new CustomEvent('sos_data_updated'));
+      } finally {
+        setIsBulkHazardAction(false);
+      }
     };
 
     const actionButtons = (
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-        <button
-          type="button"
-          onClick={handleExportHazardsExcel}
-          style={{
-            padding: '7px 12px',
-            borderRadius: 8,
-            border: '1px solid #bbf7d0',
-            background: '#f0fdf4',
-            color: '#15803d',
-            fontSize: '13px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            whiteSpace: 'nowrap',
-          }}
+        <ExcelExportButton
+          onClick={() => handleExportHazardsExcel(false)}
+          disabled={sortedReports.length === 0}
           title="Xuất danh sách điểm nguy hiểm đang lọc ra file Excel có biểu mẫu"
-        >
-          <FileSpreadsheet size={15} />
-          <span>Xuất Excel</span>
-        </button>
+        />
 
         <button
           type="button"
@@ -1530,9 +1520,6 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
           style={{
             padding: '8px 16px',
             fontSize: '13px',
-            backgroundColor: '#0284c7',
-            color: '#ffffff',
-            borderColor: '#0284c7',
             display: 'flex',
             alignItems: 'center',
             gap: '6px',
@@ -1567,8 +1554,8 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
               justifyContent: 'space-between',
               alignItems: 'center',
               padding: '14px 20px',
-              background: '#ffffff',
-              border: '1px solid #cbd5e1',
+              background: 'var(--dm-surface)',
+              border: '1px solid var(--dm-border-strong)',
               borderRadius: '8px',
               boxShadow: '0 1px 3px rgba(0, 0, 0, 0.04)',
               flexWrap: 'wrap',
@@ -1577,10 +1564,10 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <MapPin size={16} color="#0284c7" />
-              <span style={{ color: '#64748b', fontWeight: 500, fontSize: '13.5px' }}>
+              <span style={{ color: 'var(--dm-text-muted)', fontWeight: 500, fontSize: '13.5px' }}>
                 Phạm vi quản trị:
               </span>
-              <strong style={{ color: '#0f172a', fontWeight: 700, fontSize: '14px' }}>
+              <strong style={{ color: 'var(--dm-text-strong)', fontWeight: 700, fontSize: '14px' }}>
                 {daNangProvince?.name || 'Thành phố Đà Nẵng'}
               </strong>
             </div>
@@ -1606,41 +1593,14 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
             </button>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: '4px' }}>
-              <span style={{ fontSize: '12.5px', color: '#64748b', fontWeight: 500 }}>
-                Lọc theo Phường / Xã (Đà Nẵng):
-              </span>
-              <SearchableSelect
-                ariaLabel="Lọc theo Phường / Xã Đà Nẵng"
-                searchPlaceholder="Tìm nhanh Phường / Xã hoặc mã..."
+              <DaNangAreaSelect
+                wards={daNangWards}
+                valueKey="name"
                 value={selectedAdminProvince}
                 onChange={(val) => {
                   setSelectedAdminProvince(val);
                   setHazardPage(1);
                 }}
-                triggerStyle={{
-                  padding: '6px 12px',
-                  fontSize: '13px',
-                  borderRadius: '6px',
-                  border: '1px solid #cbd5e1',
-                  backgroundColor: '#ffffff',
-                  color: '#0f172a',
-                  fontWeight: 500,
-                  minWidth: '240px',
-                  boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                }}
-                options={[
-                  {
-                    value: 'ALL',
-                    label: `-- Tất cả Phường / Xã Đà Nẵng (${daNangWards.length}) --`,
-                    keywords: 'tat ca toan thanh pho da nang',
-                  },
-                  ...daNangWards.map((a) => ({
-                    value: a.name,
-                    label: `${a.name}${a.code ? ` [${a.code}]` : ''}`,
-                    badgeText: a.code || undefined,
-                    keywords: `${a.name} ${a.code || ''}`,
-                  })),
-                ]}
               />
 
               {selectedAdminProvince !== 'ALL' && (
@@ -1654,9 +1614,9 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                   style={{
                     padding: '5px 10px',
                     fontSize: '12px',
-                    color: '#0284c7',
-                    backgroundColor: '#f0f9ff',
-                    border: '1px solid #bae6fd',
+                    color: 'var(--dm-blue-text)',
+                    backgroundColor: 'var(--dm-blue-bg)',
+                    border: '1px solid var(--dm-blue-border)',
                     borderRadius: '5px',
                     cursor: 'pointer',
                     fontWeight: 600,
@@ -1733,7 +1693,7 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                     setHazardSearchText('');
                     setHazardPage(1);
                   }}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: '#94a3b8' }}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: 'var(--dm-text-muted)' }}
                 >
                   <X size={14} />
                 </button>
@@ -1754,102 +1714,59 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
           }}
         >
           {/* THANH THAO TÁC HÀNG LOẠT (BULK ACTIONS BAR) */}
-          {selectedHazardIds.length > 0 && (
-            <div
-              style={{
-                padding: '10px 16px',
-                backgroundColor: '#fef2f2',
-                borderBottom: '1px solid #fecaca',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '12px',
-                flexWrap: 'wrap',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <span style={{ fontWeight: 600, color: '#991b1b', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <AlertTriangle size={16} color="#dc2626" />
-                  <span>Đã chọn <strong>{selectedHazardIds.length}</strong> điểm nguy hiểm</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedHazardIds([])}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#64748b',
-                    fontSize: '12px',
-                    cursor: 'pointer',
-                    textDecoration: 'underline',
-                    padding: '2px 4px',
-                  }}
-                >
-                  Bỏ chọn
-                </button>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <button
-                  type="button"
-                  onClick={handleBulkApproveHazards}
-                  disabled={isBulkHazardAction}
-                  className="sos-btn-flat success"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    padding: '6px 12px',
-                    borderRadius: '6px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    cursor: isBulkHazardAction ? 'not-allowed' : 'pointer',
-                  }}
-                  title="Duyệt nhanh tất cả các điểm nguy hiểm đã chọn"
-                >
-                  <CheckCircle2 size={13} />
-                  <span>Duyệt nhanh ({selectedHazardIds.length})</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleBulkDeleteHazards}
-                  disabled={isBulkHazardAction}
-                  className="sos-btn-flat danger"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    padding: '6px 12px',
-                    borderRadius: '6px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    cursor: isBulkHazardAction ? 'not-allowed' : 'pointer',
-                  }}
-                  title="Xóa vĩnh viễn các điểm nguy hiểm đã chọn"
-                >
-                  <Trash2 size={13} />
-                  <span>Xóa ({selectedHazardIds.length})</span>
-                </button>
-              </div>
-            </div>
-          )}
+          <TableBulkActionBar
+            selectedCount={selectedHazardIds.length}
+            totalFilteredCount={sortedReports.length}
+            unitLabel="điểm nguy hiểm"
+            onSelectAllFiltered={() => setSelectedHazardIds(sortedReports.map((r) => r._id))}
+            onClearSelection={() => setSelectedHazardIds([])}
+            onExportSelected={() => handleExportHazardsExcel(true)}
+            onCloseSelected={handleBulkRejectHazards}
+            closeLabel="Đóng / Từ chối"
+            closeConfirmTitle={`Đóng / Từ chối ${selectedHazardIds.length} điểm nguy hiểm?`}
+            closeConfirmDesc="Các điểm nguy hiểm đã chọn sẽ chuyển sang trạng thái Từ chối và gỡ khỏi bản đồ công khai."
+            onDeleteSelected={handleBulkDeleteHazards}
+            deleteLabel="Xóa đã chọn"
+            extraActions={
+              <button
+                type="button"
+                onClick={handleBulkApproveHazards}
+                disabled={isBulkHazardAction}
+                className="sos-bulk-btn"
+                style={{
+                  background: 'var(--dm-blue-bg)',
+                  color: 'var(--dm-blue-text)',
+                  borderColor: 'var(--dm-blue-border)',
+                }}
+                title="Duyệt nhanh tất cả các điểm nguy hiểm đã chọn"
+              >
+                <CheckCircle2 size={13} />
+                <span>Duyệt nhanh ({selectedHazardIds.length})</span>
+              </button>
+            }
+          />
 
           {/* KHUNG CUỘN CỦA BẢNG DỮ LIỆU */}
           <div style={{ flex: 1, overflowY: 'auto', overflowX: 'auto', minHeight: 0 }}>
             <table className="sos-clean-table">
               <thead>
                 <tr>
-                  <th style={{ width: '40px', textAlign: 'center', padding: '10px 8px' }}>
-                    <input
-                      type="checkbox"
-                      style={{ width: '16px', height: '16px', cursor: 'pointer', verticalAlign: 'middle' }}
+                  <th className="sos-checkbox-col">
+                    <TableSelectAllCheckbox
                       checked={
                         paginatedReports.length > 0 &&
                         paginatedReports.every((r) => selectedHazardIds.includes(r._id))
                       }
-                      onChange={(e) => {
-                        if (e.target.checked) {
+                      indeterminate={
+                        paginatedReports.some((r) => selectedHazardIds.includes(r._id)) &&
+                        !paginatedReports.every((r) => selectedHazardIds.includes(r._id))
+                      }
+                      disabled={paginatedReports.length === 0}
+                      onChange={() => {
+                        const allOnPage =
+                          paginatedReports.length > 0 &&
+                          paginatedReports.every((r) => selectedHazardIds.includes(r._id));
+                        if (!allOnPage) {
                           const pageIds = paginatedReports.map((r) => r._id);
                           setSelectedHazardIds((prev) => Array.from(new Set([...prev, ...pageIds])));
                         } else {
@@ -1929,9 +1846,15 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {totalHazardItems === 0 ? (
+                {loading && hazardReports.length === 0 ? (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: 'center', padding: '36px 20px', color: '#64748b', fontSize: '13px' }}>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: '16px 20px' }}>
+                      <SyncLogoLoader size="md" message="Đang tải danh sách điểm nguy hiểm..." />
+                    </td>
+                  </tr>
+                ) : totalHazardItems === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: '36px 20px', color: 'var(--dm-text-muted)', fontSize: '13px' }}>
                       <AlertTriangle size={32} color="#94a3b8" style={{ marginBottom: '8px' }} />
                       <div>Không có điểm nguy hiểm nào trong danh mục này.</div>
                       <button
@@ -1941,9 +1864,9 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                           marginTop: '12px',
                           padding: '6px 14px',
                           fontSize: '12px',
-                          color: '#0284c7',
-                          background: '#f0f9ff',
-                          border: '1px solid #bae6fd',
+                          color: 'var(--dm-blue-text)',
+                          background: 'var(--dm-blue-bg)',
+                          border: '1px solid var(--dm-blue-border)',
                           borderRadius: '6px',
                           cursor: 'pointer',
                           fontWeight: 600,
@@ -1977,20 +1900,17 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                       >
                         {/* 0. Checkbox chọn từng mục */}
                         <td
-                          style={{ textAlign: 'center', width: '40px', padding: '10px 8px' }}
+                          className="sos-checkbox-col"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <input
-                            type="checkbox"
-                            style={{ width: '16px', height: '16px', cursor: 'pointer', verticalAlign: 'middle' }}
+                          <TableRowCheckbox
                             checked={selectedHazardIds.includes(r._id)}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => {
-                              e.stopPropagation();
+                            onChange={() => {
                               setSelectedHazardIds((prev) =>
                                 prev.includes(r._id) ? prev.filter((id) => id !== r._id) : [...prev, r._id]
                               );
                             }}
+                            ariaLabel={`Chọn điểm nguy hiểm ${r.title}`}
                           />
                         </td>
 
@@ -2002,8 +1922,8 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                                 width: 38,
                                 height: 38,
                                 borderRadius: '8px',
-                                backgroundColor: '#f1f5f9',
-                                border: '1px solid #cbd5e1',
+                                backgroundColor: 'var(--dm-surface-muted)',
+                                border: '1px solid var(--dm-border-strong)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
@@ -2014,32 +1934,19 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                               <HazardTypeIcon type={r.hazardType} size={18} color="#334155" />
                             </div>
                             <div style={{ flex: 1, minWidth: 0 }}>
-                              <div
-                                style={{
-                                  fontWeight: 700,
-                                  color: '#2563eb',
-                                  fontSize: '14px',
-                                  lineHeight: '1.4',
-                                }}
-                              >
+                              <div className="ch-tbl-primary">
                                 {r.title}
                               </div>
                               <span
+                                className="ch-tbl-meta"
                                 style={{
                                   display: 'inline-flex',
                                   alignItems: 'center',
-                                  gap: '5px',
-                                  padding: '2px 7px',
-                                  borderRadius: '5px',
-                                  fontSize: '11.5px',
-                                  fontWeight: 600,
-                                  backgroundColor: '#f8fafc',
-                                  color: '#475569',
-                                  border: '1px solid #e2e8f0',
-                                  marginTop: '3px',
+                                  gap: '4px',
+                                  marginTop: '2px',
                                 }}
                               >
-                                <HazardTypeIcon type={r.hazardType} size={12} color="#64748b" />
+                                <HazardTypeIcon type={r.hazardType} size={12} color="currentColor" />
                                 {typeCfg.label}
                               </span>
                             </div>
@@ -2049,22 +1956,17 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                         {/* 2. Địa phương quản lý */}
                         <td>
                           <span
+                            className="ch-tbl-body"
                             style={{
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: '6px',
-                              padding: '4px 10px',
-                              borderRadius: '6px',
-                              fontSize: '12px',
-                              fontWeight: isLocal ? 700 : 500,
-                              background: isLocal ? '#f0fdf4' : '#f8fafc',
-                              color: isLocal ? '#15803d' : '#475569',
-                              border: `1px solid ${isLocal ? '#bbf7d0' : '#cbd5e1'}`,
+                              fontWeight: isLocal ? 500 : 400,
                               whiteSpace: 'nowrap',
                             }}
                             title={`Địa bàn quản lý: ${districtName}`}
                           >
-                            <span style={{ width: 6, height: 6, borderRadius: '50%', background: isLocal ? '#16a34a' : '#94a3b8' }} />
+                            <span style={{ width: 6, height: 6, borderRadius: '50%', background: isLocal ? '#16a34a' : '#94a3b8', flexShrink: 0 }} />
                             {districtName}
                           </span>
                         </td>
@@ -2077,7 +1979,7 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                               padding: '3px 8px',
                               borderRadius: '5px',
                               fontSize: '11.5px',
-                              fontWeight: 700,
+                              fontWeight: 600,
                               backgroundColor: sevBadge.bg,
                               color: sevBadge.color,
                               border: `1px solid ${sevBadge.border}`,
@@ -2090,17 +1992,17 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
 
                         {/* 4. Địa chỉ hiện trường */}
                         <td>
-                          <div style={{ fontSize: '13px', color: '#1e293b', fontWeight: 500, lineHeight: '1.45' }}>
+                          <div className="ch-tbl-body">
                             {r.address}
                           </div>
                         </td>
 
                         {/* 5. Thời gian & Người báo */}
                         <td>
-                          <div style={{ fontSize: '12.5px', color: '#0f172a', fontWeight: 600 }}>
+                          <div className="ch-tbl-body" style={{ fontVariantNumeric: 'tabular-nums' }}>
                             {formatHazardTime(r.createdAt)}
                           </div>
-                          <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '2px' }}>
+                          <div className="ch-tbl-meta" style={{ marginTop: '2px' }}>
                             {reporterName}
                           </div>
                         </td>
@@ -2108,17 +2010,17 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                         {/* 6. Trạng thái */}
                         <td style={{ textAlign: 'center' }}>
                           {r.status === 'PENDING' && (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '3px 8px', borderRadius: '5px', fontSize: '11.5px', fontWeight: 600, background: '#fffbeb', color: '#b45309', border: '1px solid #fef3c7', whiteSpace: 'nowrap' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '3px 8px', borderRadius: '5px', fontSize: '11.5px', fontWeight: 600, background: 'var(--dm-amber-bg)', color: 'var(--dm-amber-text)', border: '1px solid var(--dm-amber-border)', whiteSpace: 'nowrap' }}>
                               <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#d97706' }} /> Chờ duyệt
                             </span>
                           )}
                           {r.status === 'APPROVED' && (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '3px 8px', borderRadius: '5px', fontSize: '11.5px', fontWeight: 600, background: '#f0fdf4', color: '#15803d', border: '1px solid #dcfce7', whiteSpace: 'nowrap' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '3px 8px', borderRadius: '5px', fontSize: '11.5px', fontWeight: 600, background: 'var(--dm-green-bg)', color: 'var(--dm-green-text)', border: '1px solid #dcfce7', whiteSpace: 'nowrap' }}>
                               <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#16a34a' }} /> Đã duyệt
                             </span>
                           )}
                           {r.status === 'REJECTED' && (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '3px 8px', borderRadius: '5px', fontSize: '11.5px', fontWeight: 600, background: '#fef2f2', color: '#b91c1c', border: '1px solid #fee2e2', whiteSpace: 'nowrap' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '3px 8px', borderRadius: '5px', fontSize: '11.5px', fontWeight: 600, background: 'var(--dm-red-bg)', color: 'var(--dm-red-text)', border: '1px solid var(--dm-red-border)', whiteSpace: 'nowrap' }}>
                               <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#dc2626' }} /> Từ chối
                             </span>
                           )}
@@ -2138,7 +2040,7 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                 'Không có dữ liệu'
               ) : (
                 <>
-                  Hiển thị <strong style={{ color: '#0f172a' }}>{hazardStartIndex + 1}</strong> – <strong style={{ color: '#0f172a' }}>{Math.min(hazardStartIndex + HAZARD_PAGE_SIZE, totalHazardItems)}</strong> trên tổng số <strong style={{ color: '#0284c7' }}>{totalHazardItems}</strong> điểm nguy hiểm
+                  Hiển thị <strong style={{ color: 'var(--dm-text-strong)' }}>{hazardStartIndex + 1}</strong> – <strong style={{ color: 'var(--dm-text-strong)' }}>{Math.min(hazardStartIndex + HAZARD_PAGE_SIZE, totalHazardItems)}</strong> trên tổng số <strong style={{ color: 'var(--dm-blue-text)' }}>{totalHazardItems}</strong> điểm nguy hiểm
                 </>
               )}
             </div>
@@ -2183,7 +2085,7 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                   return pages.map((p, idx) => {
                     if (p === '...') {
                       return (
-                        <span key={`dots-${idx}`} style={{ padding: '0 4px', color: '#94a3b8', fontSize: '13px' }}>
+                        <span key={`dots-${idx}`} style={{ padding: '0 4px', color: 'var(--dm-text-muted)', fontSize: '13px' }}>
                           ...
                         </span>
                       );
@@ -2222,7 +2124,7 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
 
                 {/* Ô NHẬP SỐ TRANG TRỰC TIẾP */}
                 <div className="sos-pagination-jump">
-                  <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 500, whiteSpace: 'nowrap' }}>Đến trang:</span>
+                  <span style={{ fontSize: '12px', color: 'var(--dm-text-muted)', fontWeight: 500, whiteSpace: 'nowrap' }}>Đến trang:</span>
                   <input
                     type="number"
                     min={1}
@@ -2266,104 +2168,606 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
           </div>
         </div>
 
-        {/* DRAWER CHI TIẾT ĐIỂM NGUY HIỂM (MỞ TỪ BÊN PHẢI MÀN HÌNH) */}
-        {detailHazard && (
-          <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              backgroundColor: 'rgba(15, 23, 42, 0.5)',
-              backdropFilter: 'blur(3px)',
-              display: 'flex',
-              alignItems: 'stretch',
-              justifyContent: 'flex-end',
-              zIndex: 9999,
-              padding: 0,
-            }}
-            onClick={() => setDetailHazard(null)}
-          >
-            <div
-              style={{
-                background: '#ffffff',
-                borderRadius: 0,
-                width: '680px',
-                maxWidth: '94vw',
-                height: '100vh',
-                maxHeight: '100vh',
-                display: 'flex',
-                flexDirection: 'column',
-                boxShadow: '-12px 0 32px rgba(15, 23, 42, 0.18)',
-                borderLeft: '1px solid #cbd5e1',
-                overflow: 'hidden',
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Header Modal */}
-              <div
-                style={{
-                  padding: '14px 20px',
-                  borderBottom: '1px solid #e2e8f0',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  background: '#f8fafc',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <div
-                    style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: '6px',
-                      backgroundColor: '#f1f5f9',
-                      border: '1px solid #e2e8f0',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <HazardTypeIcon type={detailHazard.hazardType} size={18} color="#334155" />
+        {/* DRAWER CHI TIẾT & CHỈNH SỬA ĐIỂM NGUY HIỂM (CHRONICLE DETAIL SHEET) */}
+        {(() => {
+          const isEditingHazard = Boolean(
+            reviewingHazard && detailHazard && reviewingHazard._id === detailHazard._id
+          );
+          const origCoords = reviewingHazard?.location?.coordinates;
+          const origLng = Array.isArray(origCoords) && origCoords.length === 2 ? origCoords[0] : 108.217;
+          const origLat = Array.isArray(origCoords) && origCoords.length === 2 ? origCoords[1] : 16.0605;
+          const origReviewNote =
+            reviewingHazard?.reviewNote ||
+            (reviewingHazard?.status === 'APPROVED'
+              ? 'Đã thẩm định thông tin và phê duyệt đưa lên bản đồ tác chiến'
+              : 'Đã xác minh và chuẩn hóa thông tin cảnh báo');
+          const isEditHazardDirty = Boolean(
+            isEditingHazard &&
+              reviewingHazard &&
+              (editTitle !== (reviewingHazard.title || '') ||
+                editHazardType !== (reviewingHazard.hazardType || 'FLOOD') ||
+                editCustomHazardType !== (reviewingHazard.customHazardType || '') ||
+                editSeverity !== (reviewingHazard.severity || 'HIGH') ||
+                editAddress !== (reviewingHazard.address || '') ||
+                Math.abs(Number(editLat) - Number(origLat)) > 1e-5 ||
+                Math.abs(Number(editLng) - Number(origLng)) > 1e-5 ||
+                editDescription !== (reviewingHazard.description || '') ||
+                editReviewNote !== origReviewNote ||
+                editPendingImages.length > 0 ||
+                JSON.stringify(editExistingImages) !==
+                  JSON.stringify(Array.isArray(reviewingHazard.images) ? reviewingHazard.images : []))
+          );
+
+          return (
+        <DetailSheet
+          open={Boolean(detailHazard)}
+          onOpenChange={(open) => {
+            if (!open && !selectedHazardPhoto && !submittingReview) {
+              closeEditReviewModal();
+              setDetailHazard(null);
+            }
+          }}
+          size={isEditingHazard ? '2xl' : 'xl'}
+          icon={
+            detailHazard ? (
+              <HazardTypeIcon type={detailHazard.hazardType} size={18} color="currentColor" />
+            ) : undefined
+          }
+          title={
+            isEditingHazard
+              ? reviewingHazard?.status === 'APPROVED'
+                ? `Chỉnh sửa: ${detailHazard?.title || ''}`
+                : `Thẩm định & chuẩn hóa: ${detailHazard?.title || ''}`
+              : detailHazard?.title || ''
+          }
+          description={
+            detailHazard
+              ? isEditingHazard
+                ? 'Kiểm tra và chuẩn hóa các trường thông tin chuẩn xác trước khi công bố lên bản đồ tác chiến.'
+                : `Mã: ${detailHazard._id} • Báo lúc: ${formatHazardTime(detailHazard.createdAt)}`
+              : undefined
+          }
+          saveBar={
+            isEditingHazard && reviewingHazard
+              ? {
+                  dirty: isEditHazardDirty,
+                  saving: submittingReview,
+                  onSave: () => handleSubmitReview('APPROVED'),
+                  onDiscard: () => handleOpenReviewModal(reviewingHazard),
+                  saveLabel:
+                    reviewingHazard.status === 'APPROVED'
+                      ? 'Lưu điểm nguy hiểm'
+                      : 'Lưu & Phê duyệt',
+                }
+              : undefined
+          }
+          footer={
+            detailHazard &&
+            (() => {
+              if (isEditingHazard && reviewingHazard) {
+                return (
+                  <>
+                    <button
+                      type="button"
+                      className="sos-btn-flat danger"
+                      disabled={submittingReview}
+                      onClick={() => handleInitiateRejectHazard()}
+                    >
+                      <XCircle size={14} />
+                      <span>Từ chối điểm báo</span>
+                    </button>
+
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                      {reviewingHazard.status !== 'APPROVED' && !isEditHazardDirty && (
+                        <button
+                          type="button"
+                          className="sos-btn-flat primary"
+                          disabled={submittingReview}
+                          onClick={() => handleSubmitReview('APPROVED')}
+                          style={{ padding: '7px 16px' }}
+                        >
+                          <CheckCircle2 size={14} />
+                          <span>Phê duyệt ngay</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="sos-btn-flat"
+                        disabled={submittingReview}
+                        onClick={closeEditReviewModal}
+                      >
+                        Quay lại xem chi tiết
+                      </button>
+                      <button
+                        type="button"
+                        className="sos-btn-flat"
+                        disabled={submittingReview}
+                        onClick={() => {
+                          closeEditReviewModal();
+                          setDetailHazard(null);
+                        }}
+                      >
+                        Đóng
+                      </button>
+                    </div>
+                  </>
+                );
+              }
+
+              const isAdmin = Boolean(user?.roles?.includes('ADMIN'));
+              const isDetailInJurisdiction = isAdmin || isHazardInOfficerJurisdiction(detailHazard);
+              return (
+                <>
+                  {isDetailInJurisdiction ? (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteHazard(detailHazard._id, detailHazard.title)}
+                      disabled={loading}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '8px 16px',
+                        borderRadius: '8px',
+                        background: 'var(--dm-red-bg)',
+                        color: 'var(--dm-red-text)',
+                        border: '1px solid var(--dm-red-border)',
+                        fontSize: '13px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Trash2 size={15} />
+                      <span>Xóa điểm nguy hiểm</span>
+                    </button>
+                  ) : (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        background: 'var(--dm-amber-bg)',
+                        color: 'var(--dm-amber-text)',
+                        border: '1px solid var(--dm-amber-border)',
+                        fontSize: '12.5px',
+                        fontWeight: 600,
+                      }}
+                    >
+                      <i className="bi bi-shield-lock-fill" style={{ fontSize: '15px', color: 'var(--dm-amber-text)' }}></i>
+                      <span>
+                        Điểm nguy hiểm này ngoài khu vực quản lý ({accountAreaDisplayName}) — Bạn chỉ có quyền xem thông tin.
+                      </span>
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    {isDetailInJurisdiction && detailHazard.status === 'PENDING' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleInitiateRejectHazard(detailHazard._id)}
+                          disabled={loading}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '8px 16px',
+                            borderRadius: '8px',
+                            background: 'var(--dm-orange-bg)',
+                            color: 'var(--dm-orange-text)',
+                            border: '1px solid var(--dm-orange-border)',
+                            fontSize: '13px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <XCircle size={15} />
+                          <span>Từ chối</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleOpenReviewModal(detailHazard);
+                          }}
+                          disabled={loading}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '8px 18px',
+                            borderRadius: '8px',
+                            background: '#16a34a',
+                            color: '#ffffff',
+                            border: 'none',
+                            fontSize: '13px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            boxShadow: '0 2px 6px rgba(22, 163, 74, 0.3)',
+                          }}
+                        >
+                          <i className="bi bi-pencil-square"></i>
+                          <span>Chuẩn hóa &amp; Phê duyệt</span>
+                        </button>
+                      </>
+                    )}
+
+                    {isDetailInJurisdiction && detailHazard.status === 'APPROVED' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleOpenReviewModal(detailHazard);
+                        }}
+                        disabled={loading}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '8px 16px',
+                          borderRadius: '8px',
+                          background: 'var(--dm-blue-bg)',
+                          color: 'var(--dm-blue-text)',
+                          border: '1px solid var(--dm-blue-border)',
+                          fontSize: '13px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <Edit size={14} />
+                        <span>Chỉnh sửa thông tin</span>
+                      </button>
+                    )}
+
+                    {isDetailInJurisdiction && detailHazard.status === 'REJECTED' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleOpenReviewModal(detailHazard);
+                        }}
+                        disabled={loading}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '8px 16px',
+                          borderRadius: '8px',
+                          background: '#16a34a',
+                          color: '#ffffff',
+                          border: 'none',
+                          fontSize: '13px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <CheckCircle2 size={15} />
+                        <span>Duyệt lại &amp; Chuẩn hóa</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setDetailHazard(null)}
+                      style={{
+                        padding: '8px 18px',
+                        borderRadius: '8px',
+                        background: 'var(--dm-surface)',
+                        color: 'var(--dm-text-secondary)',
+                        border: '1px solid var(--dm-border-strong)',
+                        fontSize: '13px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Đóng
+                    </button>
                   </div>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                      {detailHazard.title}
-                    </h3>
-                    <div style={{ fontSize: '12px', color: '#64748b', marginTop: '1px' }}>
-                      Mã: {detailHazard._id} • Báo lúc: {formatHazardTime(detailHazard.createdAt)}
+                </>
+              );
+            })()
+          }
+        >
+          {detailHazard && (
+            isEditingHazard && reviewingHazard ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div
+                  style={{
+                    background: 'var(--dm-surface-subtle)',
+                    border: '1px solid var(--dm-border)',
+                    borderRadius: '8px',
+                    padding: '12px 14px',
+                    fontSize: '12.5px',
+                  }}
+                >
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--dm-text-secondary)', textTransform: 'uppercase', marginBottom: '6px' }}>
+                    Thông tin người dân gửi ban đầu:
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px' }}>
+                    <div>
+                      <span style={{ color: 'var(--dm-text-muted)' }}>Người gửi: </span>
+                      <strong style={{ color: 'var(--dm-text-strong)' }}>
+                        {typeof reviewingHazard.reportedBy === 'object'
+                          ? reviewingHazard.reportedBy?.fullName || 'Người dân'
+                          : 'Người dân'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span style={{ color: 'var(--dm-text-muted)' }}>Thời gian: </span>
+                      <strong style={{ color: 'var(--dm-text-strong)' }}>{formatHazardTime(reviewingHazard.createdAt)}</strong>
+                    </div>
+                    <div>
+                      <span style={{ color: 'var(--dm-text-muted)' }}>Tiêu đề gốc: </span>
+                      <strong style={{ color: 'var(--dm-text-strong)' }}>"{reviewingHazard.title}"</strong>
                     </div>
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setDetailHazard(null)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#64748b',
-                    cursor: 'pointer',
-                    padding: '4px',
-                  }}
-                  title="Đóng"
-                >
-                  <X size={18} />
-                </button>
-              </div>
+                {editErrors.general && (
+                  <div
+                    style={{
+                      background: 'var(--dm-red-bg)',
+                      border: '1px solid var(--dm-red-border)',
+                      borderRadius: '8px',
+                      padding: '10px 14px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      color: 'var(--dm-red-text)',
+                      fontSize: '12.5px',
+                      fontWeight: 500,
+                    }}
+                  >
+                    <AlertTriangle size={16} style={{ color: 'var(--dm-red-text)', flexShrink: 0 }} />
+                    <span>{editErrors.general}</span>
+                  </div>
+                )}
 
-              {/* Body: 2 Columns */}
-              <div
-                style={{
-                  padding: '20px',
-                  overflowY: 'auto',
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
-                  gap: '20px',
-                }}
-              >
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
+                    gap: '18px',
+                  }}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
+                        Tiêu đề điểm nguy hiểm chuẩn hóa <span style={{ color: 'var(--dm-red-text)' }}>*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={editTitle}
+                        onChange={(e) => {
+                          setEditTitle(e.target.value);
+                          if (editErrors.title) {
+                            setEditErrors((prev) => ({ ...prev, title: undefined, general: undefined }));
+                          }
+                        }}
+                        placeholder="Ví dụ: Ngập lụt sâu 0.8m ngã tư Nguyễn Văn Linh"
+                        style={{
+                          width: '100%',
+                          padding: '8px 12px',
+                          borderRadius: '6px',
+                          border: editErrors.title ? '1.5px solid #dc2626' : '1px solid var(--dm-border-strong)',
+                          background: editErrors.title ? '#fff5f5' : 'var(--dm-surface)',
+                          fontSize: '13px',
+                          color: 'var(--dm-text-strong)',
+                          boxSizing: 'border-box',
+                          outline: 'none',
+                        }}
+                      />
+                      {editErrors.title && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: 'var(--dm-red-text)', fontSize: '11.5px', fontWeight: 500 }}>
+                          <AlertTriangle size={12} style={{ flexShrink: 0 }} />
+                          <span>{editErrors.title}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '6px' }}>
+                        Loại nguy hiểm thiên tai <span style={{ color: 'var(--dm-red-text)' }}>*</span>
+                      </label>
+                      <select
+                        value={editHazardType}
+                        onChange={(e) => {
+                          const nextType = e.target.value;
+                          setEditHazardType(nextType);
+                          if (nextType !== 'OTHER' && editErrors.customHazardType) {
+                            setEditErrors((prev) => ({ ...prev, customHazardType: undefined }));
+                          }
+                        }}
+                        style={HAZARD_SELECT_STYLE}
+                      >
+                        {HAZARD_TYPE_OPTIONS.map((item) => (
+                          <option key={`edit-hazard-type-${item.key}`} value={item.key}>
+                            {item.label}
+                          </option>
+                        ))}
+                      </select>
+
+                      {editHazardType === 'OTHER' && (
+                        <div style={{ marginTop: '8px' }}>
+                          <input
+                            type="text"
+                            value={editCustomHazardType}
+                            onChange={(e) => {
+                              setEditCustomHazardType(e.target.value);
+                              if (editErrors.customHazardType) {
+                                setEditErrors((prev) => ({ ...prev, customHazardType: undefined, general: undefined }));
+                              }
+                            }}
+                            placeholder="Nhập tên cụ thể loại hiểm họa khác..."
+                            style={{
+                              width: '100%',
+                              padding: '8px 12px',
+                              borderRadius: '6px',
+                              border: editErrors.customHazardType ? '1.5px solid #dc2626' : '1px solid var(--dm-border-strong)',
+                              background: editErrors.customHazardType ? '#fff5f5' : 'var(--dm-surface)',
+                              fontSize: '13px',
+                              color: 'var(--dm-text-strong)',
+                              boxSizing: 'border-box',
+                              outline: 'none',
+                            }}
+                          />
+                          {editErrors.customHazardType && (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: 'var(--dm-red-text)', fontSize: '11.5px', fontWeight: 500 }}>
+                              <AlertTriangle size={12} style={{ flexShrink: 0 }} />
+                              <span>{editErrors.customHazardType}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {renderSeveritySelector(editSeverity, setEditSeverity)}
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
+                        Địa chỉ hiện trường chuẩn xác <span style={{ color: 'var(--dm-red-text)' }}>*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={editAddress}
+                        onChange={(e) => {
+                          setEditAddress(e.target.value);
+                          if (editErrors.address) {
+                            setEditErrors((prev) => ({ ...prev, address: undefined, general: undefined }));
+                          }
+                        }}
+                        placeholder="Số nhà, tên đường, phường/xã..."
+                        style={{
+                          width: '100%',
+                          padding: '8px 12px',
+                          borderRadius: '6px',
+                          border: editErrors.address ? '1.5px solid #dc2626' : '1px solid var(--dm-border-strong)',
+                          background: editErrors.address ? '#fff5f5' : 'var(--dm-surface)',
+                          fontSize: '13px',
+                          color: 'var(--dm-text-strong)',
+                          boxSizing: 'border-box',
+                          outline: 'none',
+                        }}
+                      />
+                      {editErrors.address && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: 'var(--dm-red-text)', fontSize: '11.5px', fontWeight: 500 }}>
+                          <AlertTriangle size={12} style={{ flexShrink: 0 }} />
+                          <span>{editErrors.address}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
+                        Mô tả hiện trường &amp; Khuyến cáo an toàn <span style={{ color: 'var(--dm-red-text)' }}>*</span>
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={editDescription}
+                        onChange={(e) => {
+                          setEditDescription(e.target.value);
+                          if (editErrors.description) {
+                            setEditErrors((prev) => ({ ...prev, description: undefined, general: undefined }));
+                          }
+                        }}
+                        placeholder="Mô tả mức độ nguy hiểm, hướng dẫn người dân tránh di chuyển qua đoạn này..."
+                        style={{
+                          width: '100%',
+                          padding: '8px 12px',
+                          borderRadius: '6px',
+                          border: editErrors.description ? '1.5px solid #dc2626' : '1px solid var(--dm-border-strong)',
+                          background: editErrors.description ? '#fff5f5' : 'var(--dm-surface)',
+                          fontSize: '13px',
+                          color: 'var(--dm-text-strong)',
+                          boxSizing: 'border-box',
+                          resize: 'vertical',
+                          outline: 'none',
+                        }}
+                      />
+                      {editErrors.description && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: 'var(--dm-red-text)', fontSize: '11.5px', fontWeight: 500 }}>
+                          <AlertTriangle size={12} style={{ flexShrink: 0 }} />
+                          <span>{editErrors.description}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <MultiImageUploader
+                      inputId="edit-hazard-images"
+                      label="Ảnh hiện trường"
+                      existingUrls={editExistingImages}
+                      onRemoveExisting={(url) => setEditExistingImages((prev) => prev.filter((u) => u !== url))}
+                      pendingImages={editPendingImages}
+                      onAddFiles={(files) =>
+                        appendPendingImageFiles(files, setEditPendingImages, notifyInvalidImageFile)
+                      }
+                      onRemovePending={(id) => removePendingImageItem(id, setEditPendingImages)}
+                      onPreviewImage={(_url, images, index) =>
+                        setSelectedHazardPhoto({ images, activeIndex: index, title: editTitle || 'Ảnh hiện trường' })
+                      }
+                      disabled={submittingReview}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    <LocationSearchMapPicker
+                      lat={editLat}
+                      lng={editLng}
+                      markerHtml={getHazardMarkerHtml(editHazardType)}
+                      selectedAreaName={daNangProvince?.name || 'Thành phố Đà Nẵng'}
+                      accentColor="#dc2626"
+                      mapHeight={250}
+                      error={editErrors.coordinates}
+                      onLocationSelected={(newLat, newLng, detectedAddress) => {
+                        setEditLat(Number(newLat.toFixed(5)));
+                        setEditLng(Number(newLng.toFixed(5)));
+                        if (editErrors.coordinates) {
+                          setEditErrors((prev) => ({ ...prev, coordinates: undefined, general: undefined }));
+                        }
+                        if (detectedAddress && isPlaceholderHazardAddress(editAddress)) {
+                          setEditAddress(detectedAddress);
+                          setEditErrors((prev) => ({ ...prev, address: undefined, general: undefined }));
+                        }
+                      }}
+                    />
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
+                        Ghi chú thẩm định &amp; Phương án xử lý của chính quyền
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={editReviewNote}
+                        onChange={(e) => setEditReviewNote(e.target.value)}
+                        placeholder="Ví dụ: Đã cử lực lượng giăng dây cảnh báo và đặt biển báo cấm qua..."
+                        style={{
+                          width: '100%',
+                          padding: '7px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid var(--dm-border-strong)',
+                          fontSize: '12.5px',
+                          color: 'var(--dm-text-strong)',
+                          background: 'var(--dm-surface)',
+                          boxSizing: 'border-box',
+                          resize: 'vertical',
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+                gap: '20px',
+              }}
+            >
                 {/* Cột 1: Thông tin mô tả & Người báo */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', marginBottom: '8px' }}>
+                  <div style={{ background: 'var(--dm-surface-subtle)', padding: '14px', borderRadius: '8px', border: '1px solid var(--dm-border)' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--dm-text-muted)', textTransform: 'uppercase', marginBottom: '8px' }}>
                       Phân loại &amp; Mức độ
                     </div>
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -2374,11 +2778,11 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                           gap: '6px',
                           padding: '4px 10px',
                           borderRadius: '6px',
-                          background: '#ffffff',
-                          color: '#0f172a',
+                          background: 'var(--dm-surface)',
+                          color: 'var(--dm-text-strong)',
                           fontWeight: 600,
                           fontSize: '12.5px',
-                          border: '1px solid #cbd5e1',
+                          border: '1px solid var(--dm-border-strong)',
                         }}
                       >
                         <HazardTypeIcon type={detailHazard.hazardType} size={15} color="#334155" />
@@ -2408,11 +2812,11 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                           gap: '5px',
                           padding: '4px 10px',
                           borderRadius: '6px',
-                          background: '#f8fafc',
-                          color: '#0f172a',
+                          background: 'var(--dm-surface-subtle)',
+                          color: 'var(--dm-text-strong)',
                           fontWeight: 600,
                           fontSize: '12px',
-                          border: '1px solid #cbd5e1',
+                          border: '1px solid var(--dm-border-strong)',
                         }}
                       >
                         <MapPin size={13} color="#2563eb" />
@@ -2420,29 +2824,29 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                       </span>
 
                       {detailHazard.status === 'APPROVED' && (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, background: '#f0fdf4', color: '#15803d', border: '1px solid #dcfce7' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, background: 'var(--dm-green-bg)', color: 'var(--dm-green-text)', border: '1px solid #dcfce7' }}>
                           <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#16a34a' }} /> Đã duyệt
                         </span>
                       )}
                       {detailHazard.status === 'PENDING' && (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, background: '#fffbeb', color: '#b45309', border: '1px solid #fef3c7' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, background: 'var(--dm-amber-bg)', color: 'var(--dm-amber-text)', border: '1px solid var(--dm-amber-border)' }}>
                           <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#d97706' }} /> Chờ duyệt
                         </span>
                       )}
                       {detailHazard.status === 'REJECTED' && (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, background: '#fef2f2', color: '#b91c1c', border: '1px solid #fee2e2' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, background: 'var(--dm-red-bg)', color: 'var(--dm-red-text)', border: '1px solid var(--dm-red-border)' }}>
                           <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#dc2626' }} /> Từ chối
                         </span>
                       )}
                     </div>
                   </div>
 
-                  <div style={{ background: '#ffffff', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', marginBottom: '6px' }}>
+                  <div style={{ background: 'var(--dm-surface)', padding: '14px', borderRadius: '8px', border: '1px solid var(--dm-border)' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--dm-text-muted)', textTransform: 'uppercase', marginBottom: '6px' }}>
                       Người đóng góp thông tin
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <span style={{ fontWeight: 600, color: '#0f172a', fontSize: '13.5px' }}>
+                      <span style={{ fontWeight: 600, color: 'var(--dm-text-strong)', fontSize: '13.5px' }}>
                         {typeof detailHazard.reportedBy === 'object' ? (detailHazard.reportedBy?.fullName || 'Người dân') : 'Người dân'}
                       </span>
                       <span
@@ -2453,46 +2857,46 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                           borderRadius: '4px',
                           fontSize: '11px',
                           fontWeight: 500,
-                          background: detailHazard.reporterRole === 'RESCUER' ? '#e0f2fe' : '#f1f5f9',
-                          color: detailHazard.reporterRole === 'RESCUER' ? '#0369a1' : '#475569',
-                          border: '1px solid #e2e8f0',
+                          background: detailHazard.reporterRole === 'RESCUER' ? 'var(--dm-blue-bg)' : 'var(--dm-surface-muted)',
+                          color: detailHazard.reporterRole === 'RESCUER' ? 'var(--dm-blue-text)' : 'var(--dm-text-secondary)',
+                          border: '1px solid var(--dm-border)',
                         }}
                       >
                         {detailHazard.reporterRole === 'RESCUER' ? 'Cứu hộ viên' : 'Người dân'}
                       </span>
                     </div>
                     {typeof detailHazard.reportedBy === 'object' && detailHazard.reportedBy?.phone ? (
-                      <div style={{ fontSize: '12px', color: '#475569', marginTop: '4px' }}>
+                      <div style={{ fontSize: '12px', color: 'var(--dm-text-secondary)', marginTop: '4px' }}>
                         Điện thoại liên hệ: <strong>{detailHazard.reportedBy.phone}</strong>
                       </div>
                     ) : null}
                   </div>
 
-                  <div style={{ background: '#ffffff', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', marginBottom: '4px' }}>
+                  <div style={{ background: 'var(--dm-surface)', padding: '14px', borderRadius: '8px', border: '1px solid var(--dm-border)' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--dm-text-muted)', textTransform: 'uppercase', marginBottom: '4px' }}>
                       Địa chỉ hiện trường
                     </div>
-                    <div style={{ fontSize: '13px', fontWeight: 500, color: '#0f172a', lineHeight: '1.4' }}>
+                    <div style={{ fontSize: '13px', fontWeight: 500, color: 'var(--dm-text-strong)', lineHeight: '1.4' }}>
                       {detailHazard.address}
                     </div>
 
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', marginTop: '12px', marginBottom: '4px' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--dm-text-muted)', textTransform: 'uppercase', marginTop: '12px', marginBottom: '4px' }}>
                       Mô tả chi tiết
                     </div>
-                    <div style={{ fontSize: '13px', color: '#334155', lineHeight: '1.5' }}>
+                    <div style={{ fontSize: '13px', color: 'var(--dm-text-secondary)', lineHeight: '1.5' }}>
                       {detailHazard.description || 'Không có mô tả chi tiết'}
                     </div>
 
                     {detailHazard.reviewNote && (
-                      <div style={{ marginTop: '12px', padding: '8px 10px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', fontSize: '12.5px', color: '#475569' }}>
+                      <div style={{ marginTop: '12px', padding: '8px 10px', background: 'var(--dm-surface-subtle)', border: '1px solid var(--dm-border)', borderRadius: '6px', fontSize: '12.5px', color: 'var(--dm-text-secondary)' }}>
                         <strong>Ghi chú chính quyền:</strong> {detailHazard.reviewNote}
                       </div>
                     )}
                   </div>
 
                   {detailHazard.images && detailHazard.images.length > 0 && (
-                    <div style={{ background: '#ffffff', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', marginBottom: '8px' }}>
+                    <div style={{ background: 'var(--dm-surface)', padding: '14px', borderRadius: '8px', border: '1px solid var(--dm-border)' }}>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--dm-text-muted)', textTransform: 'uppercase', marginBottom: '8px' }}>
                         Ảnh hiện trường ({detailHazard.images.length})
                       </div>
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(75px, 1fr))', gap: '8px' }}>
@@ -2511,7 +2915,7 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                               borderRadius: '8px',
                               overflow: 'hidden',
                               cursor: 'pointer',
-                              border: '1px solid #cbd5e1',
+                              border: '1px solid var(--dm-border-strong)',
                             }}
                             title="Bấm để xem ảnh phóng to"
                           >
@@ -2525,13 +2929,13 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
 
                 {/* Cột 2: Bản đồ nhỏ hiển thị vị trí */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  <div style={{ background: '#ffffff', padding: '16px', borderRadius: '12px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', height: '100%' }}>
+                  <div style={{ background: 'var(--dm-surface)', padding: '16px', borderRadius: '12px', border: '1px solid var(--dm-border)', display: 'flex', flexDirection: 'column', height: '100%' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-                      <div style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--dm-text-strong)', display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <MapPin size={16} color="#dc2626" />
                         <span>Vị trí trên Bản đồ</span>
                       </div>
-                      <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
+                      <span style={{ fontSize: '11px', color: 'var(--dm-text-muted)', fontWeight: 600 }}>
                         GPS: [{detailHazard.location.coordinates[1].toFixed(5)}, {detailHazard.location.coordinates[0].toFixed(5)}]
                       </span>
                     </div>
@@ -2578,626 +2982,17 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                     </div>
                   </div>
                 </div>
-              </div>
-
-              {/* Footer Modal với nút Xóa, Duyệt, Từ chối */}
-              {(() => {
-                const isAdmin = Boolean(user?.roles?.includes('ADMIN'));
-                const isDetailInJurisdiction = isAdmin || isHazardInOfficerJurisdiction(detailHazard);
-                return (
-                  <div
-                    style={{
-                      padding: '16px 24px',
-                      borderTop: '1px solid #e2e8f0',
-                      background: '#f8fafc',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: '12px',
-                    }}
-                  >
-                    {isDetailInJurisdiction ? (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteHazard(detailHazard._id, detailHazard.title)}
-                        disabled={loading}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '8px 16px',
-                          borderRadius: '8px',
-                          background: '#fee2e2',
-                          color: '#b91c1c',
-                          border: '1px solid #fca5a5',
-                          fontSize: '13px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <Trash2 size={15} />
-                        <span>Xóa điểm nguy hiểm</span>
-                      </button>
-                    ) : (
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          padding: '8px 14px',
-                          borderRadius: '8px',
-                          background: '#fef3c7',
-                          color: '#92400e',
-                          border: '1px solid #fde68a',
-                          fontSize: '12.5px',
-                          fontWeight: 600,
-                        }}
-                      >
-                        <i className="bi bi-shield-lock-fill" style={{ fontSize: '15px', color: '#b45309' }}></i>
-                        <span>
-                          Điểm nguy hiểm này ngoài khu vực quản lý ({accountAreaDisplayName}) — Bạn chỉ có quyền xem thông tin.
-                        </span>
-                      </div>
-                    )}
-
-                    <div style={{ display: 'flex', gap: '10px' }}>
-                      {isDetailInJurisdiction && detailHazard.status === 'PENDING' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleInitiateRejectHazard(detailHazard._id)}
-                            disabled={loading}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                              padding: '8px 16px',
-                              borderRadius: '8px',
-                              background: '#ffedd5',
-                              color: '#c2410c',
-                              border: '1px solid #fed7aa',
-                              fontSize: '13px',
-                              fontWeight: 600,
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <XCircle size={15} />
-                            <span>Từ chối</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              handleOpenReviewModal(detailHazard);
-                            }}
-                            disabled={loading}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                              padding: '8px 18px',
-                              borderRadius: '8px',
-                              background: '#16a34a',
-                              color: '#ffffff',
-                              border: 'none',
-                              fontSize: '13px',
-                              fontWeight: 700,
-                              cursor: 'pointer',
-                              boxShadow: '0 2px 6px rgba(22, 163, 74, 0.3)',
-                            }}
-                          >
-                            <i className="bi bi-pencil-square"></i>
-                            <span>Chuẩn hóa &amp; Phê duyệt</span>
-                          </button>
-                        </>
-                      )}
-
-                      {isDetailInJurisdiction && detailHazard.status === 'APPROVED' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            handleOpenReviewModal(detailHazard);
-                          }}
-                          disabled={loading}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            padding: '8px 16px',
-                            borderRadius: '8px',
-                            background: '#f0f9ff',
-                            color: '#0284c7',
-                            border: '1px solid #bae6fd',
-                            fontSize: '13px',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <Edit size={14} />
-                          <span>Chỉnh sửa thông tin</span>
-                        </button>
-                      )}
-
-                      {isDetailInJurisdiction && detailHazard.status === 'REJECTED' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            handleOpenReviewModal(detailHazard);
-                          }}
-                          disabled={loading}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            padding: '8px 16px',
-                            borderRadius: '8px',
-                            background: '#16a34a',
-                            color: '#ffffff',
-                            border: 'none',
-                            fontSize: '13px',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <CheckCircle2 size={15} />
-                          <span>Duyệt lại &amp; Chuẩn hóa</span>
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => setDetailHazard(null)}
-                        style={{
-                          padding: '8px 18px',
-                          borderRadius: '8px',
-                          background: '#ffffff',
-                          color: '#475569',
-                          border: '1px solid #cbd5e1',
-                          fontSize: '13px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Đóng
-                      </button>
-                    </div>
-                  </div>
-                );
-              })()}
             </div>
-          </div>
-        )}
-
-        {/* MODAL THẨM ĐỊNH & CHUẨN HÓA ĐIỂM NGUY HIỂM (GRID ICON THEO ĐÚNG ẢNH 2) */}
-        {reviewingHazard && (
-          <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              backgroundColor: 'rgba(15, 23, 42, 0.7)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 1100,
-              padding: '16px',
-            }}
-            onClick={() => !submittingReview && closeEditReviewModal()}
-          >
-            <div
-              style={{
-                backgroundColor: '#ffffff',
-                borderRadius: '12px',
-                width: '100%',
-                maxWidth: '920px',
-                maxHeight: '92vh',
-                display: 'flex',
-                flexDirection: 'column',
-                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-                border: '1px solid #cbd5e1',
-                overflow: 'hidden',
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Header Modal */}
-              <div
-                style={{
-                  padding: '14px 20px',
-                  borderBottom: '1px solid #e2e8f0',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  background: '#f8fafc',
-                }}
-              >
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#0f172a' }}>
-                    {reviewingHazard.status === 'APPROVED'
-                      ? 'Chỉnh Sửa & Chuẩn Hóa Điểm Nguy Hiểm'
-                      : 'Thẩm Định & Chuẩn Hóa Thông Tin Điểm Nguy Hiểm'}
-                  </h3>
-                  <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#64748b' }}>
-                    Kiểm tra và chuẩn hóa các trường thông tin chuẩn xác trước khi công bố lên bản đồ tác chiến.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={closeEditReviewModal}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: '#64748b',
-                    padding: '4px',
-                  }}
-                  title="Đóng"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              {/* Body Form */}
-              <div
-                style={{
-                  padding: '18px 20px',
-                  overflowY: 'auto',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '16px',
-                }}
-              >
-                {/* Đối chiếu thông tin người dân gửi ban đầu */}
-                <div
-                  style={{
-                    background: '#f8fafc',
-                    border: '1px solid #e2e8f0',
-                    borderRadius: '8px',
-                    padding: '12px 14px',
-                    fontSize: '12.5px',
-                  }}
-                >
-                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569', textTransform: 'uppercase', marginBottom: '6px' }}>
-                    Thông tin người dân gửi ban đầu:
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px' }}>
-                    <div>
-                      <span style={{ color: '#64748b' }}>Người gửi: </span>
-                      <strong style={{ color: '#0f172a' }}>
-                        {typeof reviewingHazard.reportedBy === 'object'
-                          ? (reviewingHazard.reportedBy?.fullName || 'Người dân')
-                          : 'Người dân'}
-                      </strong>
-                    </div>
-                    <div>
-                      <span style={{ color: '#64748b' }}>Thời gian: </span>
-                      <strong style={{ color: '#0f172a' }}>{formatHazardTime(reviewingHazard.createdAt)}</strong>
-                    </div>
-                    <div>
-                      <span style={{ color: '#64748b' }}>Tiêu đề gốc: </span>
-                      <strong style={{ color: '#0f172a' }}>"{reviewingHazard.title}"</strong>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Thông báo lỗi tổng quát nếu có trường chưa điền */}
-                {editErrors.general && (
-                  <div
-                    style={{
-                      background: '#fef2f2',
-                      border: '1px solid #fecaca',
-                      borderRadius: '8px',
-                      padding: '10px 14px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      color: '#b91c1c',
-                      fontSize: '12.5px',
-                      fontWeight: 500,
-                    }}
-                  >
-                    <AlertTriangle size={16} style={{ color: '#dc2626', flexShrink: 0 }} />
-                    <span>{editErrors.general}</span>
-                  </div>
-                )}
-
-                {/* Form 2 Cột */}
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))',
-                    gap: '18px',
-                  }}
-                >
-                  {/* CỘT TRÁI: TIÊU ĐỀ, BẢNG CHỌN LOẠI NGUY HIỂM (ẢNH 2), MỨC ĐỘ, ĐỊA CHỈ */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    {/* 1. Tiêu đề chuẩn hóa */}
-                    <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
-                        Tiêu đề điểm nguy hiểm chuẩn hóa <span style={{ color: '#dc2626' }}>*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={editTitle}
-                        onChange={(e) => {
-                          setEditTitle(e.target.value);
-                          if (editErrors.title) {
-                            setEditErrors((prev) => ({ ...prev, title: undefined, general: undefined }));
-                          }
-                        }}
-                        placeholder="Ví dụ: Ngập lụt sâu 0.8m ngã tư Nguyễn Văn Linh"
-                        style={{
-                          width: '100%',
-                          padding: '8px 12px',
-                          borderRadius: '6px',
-                          border: editErrors.title ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
-                          background: editErrors.title ? '#fff5f5' : '#ffffff',
-                          fontSize: '13px',
-                          color: '#0f172a',
-                          boxSizing: 'border-box',
-                          outline: 'none',
-                        }}
-                      />
-                      {editErrors.title && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: '#dc2626', fontSize: '11.5px', fontWeight: 500 }}>
-                          <AlertTriangle size={12} style={{ flexShrink: 0 }} />
-                          <span>{editErrors.title}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* 2. LOẠI NGUY HIỂM THIÊN TAI */}
-                    <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '6px' }}>
-                        Loại nguy hiểm thiên tai <span style={{ color: '#dc2626' }}>*</span>
-                      </label>
-                      <select
-                        value={editHazardType}
-                        onChange={(e) => {
-                          const nextType = e.target.value;
-                          setEditHazardType(nextType);
-                          if (nextType !== 'OTHER' && editErrors.customHazardType) {
-                            setEditErrors((prev) => ({ ...prev, customHazardType: undefined }));
-                          }
-                        }}
-                        style={HAZARD_SELECT_STYLE}
-                      >
-                        {HAZARD_TYPE_OPTIONS.map((item) => (
-                          <option key={`edit-hazard-type-${item.key}`} value={item.key}>
-                            {item.label}
-                          </option>
-                        ))}
-                      </select>
-
-                      {editHazardType === 'OTHER' && (
-                        <div style={{ marginTop: '8px' }}>
-                          <input
-                            type="text"
-                            value={editCustomHazardType}
-                            onChange={(e) => {
-                              setEditCustomHazardType(e.target.value);
-                              if (editErrors.customHazardType) {
-                                setEditErrors((prev) => ({ ...prev, customHazardType: undefined, general: undefined }));
-                              }
-                            }}
-                            placeholder="Nhập tên cụ thể loại hiểm họa khác..."
-                            style={{
-                              width: '100%',
-                              padding: '8px 12px',
-                              borderRadius: '6px',
-                              border: editErrors.customHazardType ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
-                              background: editErrors.customHazardType ? '#fff5f5' : '#ffffff',
-                              fontSize: '13px',
-                              color: '#0f172a',
-                              boxSizing: 'border-box',
-                              outline: 'none',
-                            }}
-                          />
-                          {editErrors.customHazardType && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: '#dc2626', fontSize: '11.5px', fontWeight: 500 }}>
-                              <AlertTriangle size={12} style={{ flexShrink: 0 }} />
-                              <span>{editErrors.customHazardType}</span>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* 3. Mức độ nguy cấp */}
-                    {renderSeveritySelector(editSeverity, setEditSeverity)}
-
-                    {/* 4. Địa chỉ hiện trường */}
-                    <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
-                        Địa chỉ hiện trường chuẩn xác <span style={{ color: '#dc2626' }}>*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={editAddress}
-                        onChange={(e) => {
-                          setEditAddress(e.target.value);
-                          if (editErrors.address) {
-                            setEditErrors((prev) => ({ ...prev, address: undefined, general: undefined }));
-                          }
-                        }}
-                        placeholder="Số nhà, tên đường, phường/xã..."
-                        style={{
-                          width: '100%',
-                          padding: '8px 12px',
-                          borderRadius: '6px',
-                          border: editErrors.address ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
-                          background: editErrors.address ? '#fff5f5' : '#ffffff',
-                          fontSize: '13px',
-                          color: '#0f172a',
-                          boxSizing: 'border-box',
-                          outline: 'none',
-                        }}
-                      />
-                      {editErrors.address && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: '#dc2626', fontSize: '11.5px', fontWeight: 500 }}>
-                          <AlertTriangle size={12} style={{ flexShrink: 0 }} />
-                          <span>{editErrors.address}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* 5. Mô tả */}
-                    <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
-                        Mô tả hiện trường &amp; Khuyến cáo an toàn <span style={{ color: '#dc2626' }}>*</span>
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={editDescription}
-                        onChange={(e) => {
-                          setEditDescription(e.target.value);
-                          if (editErrors.description) {
-                            setEditErrors((prev) => ({ ...prev, description: undefined, general: undefined }));
-                          }
-                        }}
-                        placeholder="Mô tả mức độ nguy hiểm, hướng dẫn người dân tránh di chuyển qua đoạn này..."
-                        style={{
-                          width: '100%',
-                          padding: '8px 12px',
-                          borderRadius: '6px',
-                          border: editErrors.description ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
-                          background: editErrors.description ? '#fff5f5' : '#ffffff',
-                          fontSize: '13px',
-                          color: '#0f172a',
-                          boxSizing: 'border-box',
-                          resize: 'vertical',
-                          outline: 'none',
-                        }}
-                      />
-                      {editErrors.description && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: '#dc2626', fontSize: '11.5px', fontWeight: 500 }}>
-                          <AlertTriangle size={12} style={{ flexShrink: 0 }} />
-                          <span>{editErrors.description}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    <MultiImageUploader
-                      inputId="edit-hazard-images"
-                      label="Ảnh hiện trường"
-                      existingUrls={editExistingImages}
-                      onRemoveExisting={(url) => setEditExistingImages((prev) => prev.filter((u) => u !== url))}
-                      pendingImages={editPendingImages}
-                      onAddFiles={(files) =>
-                        appendPendingImageFiles(files, setEditPendingImages, notifyInvalidImageFile)
-                      }
-                      onRemovePending={(id) => removePendingImageItem(id, setEditPendingImages)}
-                      onPreviewImage={(_url, images, index) =>
-                        setSelectedHazardPhoto({ images, activeIndex: index, title: editTitle || 'Ảnh hiện trường' })
-                      }
-                      disabled={submittingReview}
-                    />
-                  </div>
-
-                  {/* CỘT PHẢI: TỌA ĐỘ GPS, BẢN ĐỒ TÌM KIẾM & GHI CHÚ */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    <LocationSearchMapPicker
-                      lat={editLat}
-                      lng={editLng}
-                      markerHtml={getHazardMarkerHtml(editHazardType)}
-                      selectedAreaName={daNangProvince?.name || 'Thành phố Đà Nẵng'}
-                      accentColor="#dc2626"
-                      mapHeight={250}
-                      error={editErrors.coordinates}
-                      onLocationSelected={(newLat, newLng, detectedAddress) => {
-                        setEditLat(Number(newLat.toFixed(5)));
-                        setEditLng(Number(newLng.toFixed(5)));
-                        if (editErrors.coordinates) {
-                          setEditErrors((prev) => ({ ...prev, coordinates: undefined, general: undefined }));
-                        }
-                        if (detectedAddress && isPlaceholderHazardAddress(editAddress)) {
-                          setEditAddress(detectedAddress);
-                          setEditErrors((prev) => ({ ...prev, address: undefined, general: undefined }));
-                        }
-                      }}
-                    />
-
-                    {/* Ghi chú chính quyền */}
-                    <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
-                        Ghi chú thẩm định &amp; Phương án xử lý của chính quyền
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={editReviewNote}
-                        onChange={(e) => setEditReviewNote(e.target.value)}
-                        placeholder="Ví dụ: Đã cử lực lượng giăng dây cảnh báo và đặt biển báo cấm qua..."
-                        style={{
-                          width: '100%',
-                          padding: '7px 10px',
-                          borderRadius: '6px',
-                          border: '1px solid #cbd5e1',
-                          fontSize: '12.5px',
-                          color: '#0f172a',
-                          background: '#ffffff',
-                          boxSizing: 'border-box',
-                          resize: 'vertical',
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Footer Modal Actions */}
-              <div
-                style={{
-                  padding: '12px 20px',
-                  borderTop: '1px solid #e2e8f0',
-                  background: '#f8fafc',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                }}
-              >
-                <button
-                  type="button"
-                  className="sos-btn-flat danger"
-                  disabled={submittingReview}
-                  onClick={() => handleInitiateRejectHazard()}
-                >
-                  <XCircle size={14} />
-                  <span>Từ chối điểm báo</span>
-                </button>
-
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  <button
-                    type="button"
-                    className="sos-btn-flat"
-                    disabled={submittingReview}
-                    onClick={closeEditReviewModal}
-                  >
-                    Hủy bỏ
-                  </button>
-
-                  <button
-                    type="button"
-                    className="sos-btn-flat primary"
-                    disabled={submittingReview}
-                    onClick={() => handleSubmitReview('APPROVED')}
-                    style={{ padding: '7px 18px' }}
-                  >
-                    {submittingReview ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : (
-                      <CheckCircle2 size={14} />
-                    )}
-                    <span>Xác nhận chuẩn hóa &amp; Phê duyệt</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
+            )
+          )}
+        </DetailSheet>
+          );
+        })()}
 
         {/* MODAL TẠO ĐIỂM NGUY HIỂM MỚI (DÀNH CHO ADMIN & CÁN BỘ ĐỊA PHƯƠNG) */}
         {isCreateHazardOpen && (
           <div
+            data-modal-layer="confirm"
             style={{
               position: 'fixed',
               inset: 0,
@@ -3205,14 +3000,14 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              zIndex: 1100,
+              zIndex: 10000,
               padding: '16px',
             }}
             onClick={closeCreateHazardModal}
           >
             <div
               style={{
-                backgroundColor: '#ffffff',
+                backgroundColor: 'var(--dm-surface)',
                 borderRadius: '12px',
                 width: '100%',
                 maxWidth: '960px',
@@ -3220,7 +3015,7 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                 display: 'flex',
                 flexDirection: 'column',
                 boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-                border: '1px solid #cbd5e1',
+                border: '1px solid var(--dm-border-strong)',
                 overflow: 'hidden',
               }}
               onClick={(e) => e.stopPropagation()}
@@ -3229,11 +3024,11 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
               <div
                 style={{
                   padding: '14px 20px',
-                  borderBottom: '1px solid #e2e8f0',
+                  borderBottom: '1px solid var(--dm-border)',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  background: '#f8fafc',
+                  background: 'var(--dm-surface-subtle)',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -3242,8 +3037,8 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                       width: '36px',
                       height: '36px',
                       borderRadius: '8px',
-                      backgroundColor: '#e0f2fe',
-                      color: '#0284c7',
+                      backgroundColor: 'var(--dm-blue-bg)',
+                      color: 'var(--dm-blue-text)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -3252,10 +3047,10 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                     <PlusCircle size={20} />
                   </div>
                   <div>
-                    <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: '#0f172a' }}>
+                    <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: 'var(--dm-text-strong)' }}>
                       Khởi Tạo Điểm Nguy Hiểm Mới
                     </h3>
-                    <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#64748b' }}>
+                    <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: 'var(--dm-text-muted)' }}>
                       {isAdmin
                         ? 'Quản trị viên thiết lập điểm cảnh báo nguy hiểm và chọn khu vực hành chính trên toàn hệ thống.'
                         : `Cán bộ địa phương ${localTabLabel} thiết lập điểm cảnh báo và công bố trực tiếp lên hệ thống.`}
@@ -3270,7 +3065,7 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                     background: 'none',
                     border: 'none',
                     cursor: 'pointer',
-                    color: '#64748b',
+                    color: 'var(--dm-text-muted)',
                     padding: '4px',
                   }}
                   title="Đóng"
@@ -3293,19 +3088,19 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                 {createErrors.general && (
                   <div
                     style={{
-                      background: '#fef2f2',
-                      border: '1px solid #fecaca',
+                      background: 'var(--dm-red-bg)',
+                      border: '1px solid var(--dm-red-border)',
                       borderRadius: '8px',
                       padding: '10px 14px',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '8px',
-                      color: '#b91c1c',
+                      color: 'var(--dm-red-text)',
                       fontSize: '12.5px',
                       fontWeight: 500,
                     }}
                   >
-                    <AlertTriangle size={16} style={{ color: '#dc2626', flexShrink: 0 }} />
+                    <AlertTriangle size={16} style={{ color: 'var(--dm-red-text)', flexShrink: 0 }} />
                     <span>{createErrors.general}</span>
                   </div>
                 )}
@@ -3321,8 +3116,8 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                     {/* 1. Tiêu đề điểm nguy hiểm */}
                     <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
-                        Tiêu đề điểm nguy hiểm <span style={{ color: '#dc2626' }}>*</span>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
+                        Tiêu đề điểm nguy hiểm <span style={{ color: 'var(--dm-red-text)' }}>*</span>
                       </label>
                       <input
                         type="text"
@@ -3338,16 +3133,16 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                           width: '100%',
                           padding: '8px 12px',
                           borderRadius: '6px',
-                          border: createErrors.title ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
-                          background: createErrors.title ? '#fff5f5' : '#ffffff',
+                          border: createErrors.title ? '1.5px solid #dc2626' : '1px solid var(--dm-border-strong)',
+                          background: createErrors.title ? '#fff5f5' : 'var(--dm-surface)',
                           fontSize: '13px',
-                          color: '#0f172a',
+                          color: 'var(--dm-text-strong)',
                           boxSizing: 'border-box',
                           outline: 'none',
                         }}
                       />
                       {createErrors.title && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: '#dc2626', fontSize: '11.5px', fontWeight: 500 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: 'var(--dm-red-text)', fontSize: '11.5px', fontWeight: 500 }}>
                           <AlertTriangle size={12} style={{ flexShrink: 0 }} />
                           <span>{createErrors.title}</span>
                         </div>
@@ -3356,8 +3151,8 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
 
                     {/* 2. Loại nguy hiểm thiên tai */}
                     <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '6px' }}>
-                        Loại hiểm họa thiên tai <span style={{ color: '#dc2626' }}>*</span>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '6px' }}>
+                        Loại hiểm họa thiên tai <span style={{ color: 'var(--dm-red-text)' }}>*</span>
                       </label>
                       <select
                         value={createHazardType}
@@ -3393,16 +3188,16 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                               width: '100%',
                               padding: '8px 12px',
                               borderRadius: '6px',
-                              border: createErrors.customHazardType ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
-                              background: createErrors.customHazardType ? '#fff5f5' : '#ffffff',
+                              border: createErrors.customHazardType ? '1.5px solid #dc2626' : '1px solid var(--dm-border-strong)',
+                              background: createErrors.customHazardType ? '#fff5f5' : 'var(--dm-surface)',
                               fontSize: '13px',
-                              color: '#0f172a',
+                              color: 'var(--dm-text-strong)',
                               boxSizing: 'border-box',
                               outline: 'none',
                             }}
                           />
                           {createErrors.customHazardType && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: '#dc2626', fontSize: '11.5px', fontWeight: 500 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: 'var(--dm-red-text)', fontSize: '11.5px', fontWeight: 500 }}>
                               <AlertTriangle size={12} style={{ flexShrink: 0 }} />
                               <span>{createErrors.customHazardType}</span>
                             </div>
@@ -3416,17 +3211,20 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
 
                     {/* 4. Khu vực quản lý hành chính */}
                     <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
                         Khu vực quản lý
                       </label>
                       {isAdmin ? (
                         <div>
-                          <div style={{ fontSize: '11px', fontWeight: 600, color: '#475569', marginBottom: '3px' }}>
+                          <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--dm-text-secondary)', marginBottom: '3px' }}>
                             Phường / Xã ({daNangProvince?.name || 'Thành phố Đà Nẵng'})
                           </div>
-                          <SearchableSelect
-                            ariaLabel="Chọn Phường / Xã quản lý điểm nguy hiểm"
-                            searchPlaceholder="Tìm nhanh Phường / Xã..."
+                          <DaNangAreaSelect
+                            wards={daNangWards}
+                            allValue={daNangProvinceId}
+                            valueKey="_id"
+                            ariaLabel="Chọn địa bàn quản lý điểm nguy hiểm"
+                            highlightActive={false}
                             value={createHazardAreaId || daNangProvinceId}
                             onChange={(val) => {
                               setCreateHazardAreaId(val);
@@ -3436,19 +3234,6 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                               }
                             }}
                             triggerStyle={HAZARD_SELECT_STYLE}
-                            options={[
-                              {
-                                value: daNangProvinceId,
-                                label: `Toàn ${daNangProvince?.name || 'Thành phố Đà Nẵng'} (${daNangWards.length} Phường/Xã)`,
-                                keywords: 'tat ca toan thanh pho da nang',
-                              },
-                              ...daNangWards.map((w) => ({
-                                value: w._id,
-                                label: w.name,
-                                badgeText: w.code || undefined,
-                                keywords: `${w.name} ${w.code || ''}`,
-                              })),
-                            ]}
                           />
                         </div>
                       ) : (
@@ -3457,8 +3242,8 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                             width: '100%',
                             padding: '8px 12px',
                             borderRadius: '6px',
-                            border: '1px solid #cbd5e1',
-                            background: '#f8fafc',
+                            border: '1px solid var(--dm-border-strong)',
+                            background: 'var(--dm-surface-subtle)',
                             display: 'flex',
                             alignItems: 'center',
                             gap: '8px',
@@ -3467,7 +3252,7 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                           }}
                         >
                           <MapPin size={15} color="#0284c7" style={{ flexShrink: 0 }} />
-                          <span style={{ fontSize: '13px', fontWeight: 600, color: '#0f172a' }}>
+                          <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)' }}>
                             {accountAreaDisplayName}
                           </span>
                         </div>
@@ -3476,8 +3261,8 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
 
                     {/* 5. Địa chỉ hiện trường */}
                     <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
-                        Địa chỉ hiện trường cụ thể <span style={{ color: '#dc2626' }}>*</span>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
+                        Địa chỉ hiện trường cụ thể <span style={{ color: 'var(--dm-red-text)' }}>*</span>
                       </label>
                       <input
                         type="text"
@@ -3493,16 +3278,16 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                           width: '100%',
                           padding: '8px 12px',
                           borderRadius: '6px',
-                          border: createErrors.address ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
-                          background: createErrors.address ? '#fff5f5' : '#ffffff',
+                          border: createErrors.address ? '1.5px solid #dc2626' : '1px solid var(--dm-border-strong)',
+                          background: createErrors.address ? '#fff5f5' : 'var(--dm-surface)',
                           fontSize: '13px',
-                          color: '#0f172a',
+                          color: 'var(--dm-text-strong)',
                           boxSizing: 'border-box',
                           outline: 'none',
                         }}
                       />
                       {createErrors.address && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: '#dc2626', fontSize: '11.5px', fontWeight: 500 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: 'var(--dm-red-text)', fontSize: '11.5px', fontWeight: 500 }}>
                           <AlertTriangle size={12} style={{ flexShrink: 0 }} />
                           <span>{createErrors.address}</span>
                         </div>
@@ -3511,8 +3296,8 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
 
                     {/* 5. Mô tả chi tiết & Cảnh báo an toàn */}
                     <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
-                        Mô tả hiện trường &amp; Khuyến cáo an toàn <span style={{ color: '#dc2626' }}>*</span>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
+                        Mô tả hiện trường &amp; Khuyến cáo an toàn <span style={{ color: 'var(--dm-red-text)' }}>*</span>
                       </label>
                       <textarea
                         rows={3}
@@ -3528,17 +3313,17 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                           width: '100%',
                           padding: '8px 12px',
                           borderRadius: '6px',
-                          border: createErrors.description ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
-                          background: createErrors.description ? '#fff5f5' : '#ffffff',
+                          border: createErrors.description ? '1.5px solid #dc2626' : '1px solid var(--dm-border-strong)',
+                          background: createErrors.description ? '#fff5f5' : 'var(--dm-surface)',
                           fontSize: '13px',
-                          color: '#0f172a',
+                          color: 'var(--dm-text-strong)',
                           boxSizing: 'border-box',
                           resize: 'vertical',
                           outline: 'none',
                         }}
                       />
                       {createErrors.description && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: '#dc2626', fontSize: '11.5px', fontWeight: 500 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: 'var(--dm-red-text)', fontSize: '11.5px', fontWeight: 500 }}>
                           <AlertTriangle size={12} style={{ flexShrink: 0 }} />
                           <span>{createErrors.description}</span>
                         </div>
@@ -3585,7 +3370,7 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
 
                     {/* Trạng thái công bố */}
                     <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '6px' }}>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '6px' }}>
                         Trạng thái phê duyệt &amp; Công bố
                       </label>
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
@@ -3598,9 +3383,9 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                             justifyContent: 'center',
                             fontSize: '12px',
                             fontWeight: createStatus === 'APPROVED' ? 700 : 500,
-                            background: createStatus === 'APPROVED' ? '#dcfce7' : '#ffffff',
-                            color: createStatus === 'APPROVED' ? '#15803d' : '#475569',
-                            borderColor: createStatus === 'APPROVED' ? '#22c55e' : '#cbd5e1',
+                            background: createStatus === 'APPROVED' ? 'var(--dm-green-bg)' : 'var(--dm-surface)',
+                            color: createStatus === 'APPROVED' ? 'var(--dm-green-text)' : 'var(--dm-text-secondary)',
+                            borderColor: createStatus === 'APPROVED' ? '#22c55e' : 'var(--dm-border-strong)',
                             display: 'flex',
                             alignItems: 'center',
                             gap: '5px',
@@ -3619,9 +3404,9 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                             justifyContent: 'center',
                             fontSize: '12px',
                             fontWeight: createStatus === 'PENDING' ? 700 : 500,
-                            background: createStatus === 'PENDING' ? '#fef9c3' : '#ffffff',
-                            color: createStatus === 'PENDING' ? '#854d0e' : '#475569',
-                            borderColor: createStatus === 'PENDING' ? '#eab308' : '#cbd5e1',
+                            background: createStatus === 'PENDING' ? 'var(--dm-amber-bg)' : 'var(--dm-surface)',
+                            color: createStatus === 'PENDING' ? 'var(--dm-amber-text)' : 'var(--dm-text-secondary)',
+                            borderColor: createStatus === 'PENDING' ? '#eab308' : 'var(--dm-border-strong)',
                             display: 'flex',
                             alignItems: 'center',
                             gap: '5px',
@@ -3635,7 +3420,7 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
 
                     {/* Ghi chú chính quyền */}
                     <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
                         Ghi chú thẩm định &amp; Phương án xử lý
                       </label>
                       <input
@@ -3647,10 +3432,10 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                           width: '100%',
                           padding: '7px 10px',
                           borderRadius: '6px',
-                          border: '1px solid #cbd5e1',
+                          border: '1px solid var(--dm-border-strong)',
                           fontSize: '12.5px',
-                          color: '#0f172a',
-                          background: '#ffffff',
+                          color: 'var(--dm-text-strong)',
+                          background: 'var(--dm-surface)',
                           boxSizing: 'border-box',
                         }}
                       />
@@ -3663,14 +3448,14 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
               <div
                 style={{
                   padding: '12px 20px',
-                  borderTop: '1px solid #e2e8f0',
-                  background: '#f8fafc',
+                  borderTop: '1px solid var(--dm-border)',
+                  background: 'var(--dm-surface-subtle)',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#64748b' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--dm-text-muted)' }}>
                   <span>⚡ Điểm nguy hiểm công bố sẽ được đồng bộ ngay lập tức tới App và Bản đồ tác chiến.</span>
                 </div>
 
@@ -3693,9 +3478,6 @@ export const HazardReportsView: React.FC<HazardReportsViewProps> = ({
                     style={{
                       padding: '8px 18px',
                       fontSize: '13px',
-                      backgroundColor: '#0284c7',
-                      color: '#ffffff',
-                      borderColor: '#0284c7',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '6px',

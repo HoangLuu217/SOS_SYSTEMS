@@ -365,37 +365,6 @@ function mapBackendTeamToDomain(t: any): RescueTeam {
   };
 }
 
-const VEHICLE_TYPE_LABEL_MAP: Record<string, string> = {
-  BOAT: 'Ca-nô',
-  MOTORBOAT: 'Xuồng máy',
-  COMPOSITE_BOAT: 'Xuồng Composite',
-  RUBBER_BOAT: 'Xuồng cao su',
-  INFLATABLE_BOAT: 'Thuyền hơi',
-  ROWBOAT: 'Thuyền chèo tay',
-  LIFE_RAFT: 'Phao bè cứu sinh',
-  JET_SKI: 'Mô-tô nước',
-  AMPHIBIOUS_VEHICLE: 'Xe lội nước',
-  AMBULANCE: 'Xe cứu thương',
-  PICKUP_4X4: 'Bán tải 4x4',
-  PICKUP_TRUCK: 'Xe bán tải',
-  HIGH_CLEARANCE_TRUCK: 'Xe tải gầm cao',
-  TRUCK: 'Xe tác chiến',
-  DRONE: 'Drone trinh sát',
-  MOTORBIKE: 'Xe máy cơ động',
-};
-
-function resolveVehicleTypeLabel(rawType?: string): string {
-  return VEHICLE_TYPE_LABEL_MAP[String(rawType || '').toUpperCase()] || 'Phương tiện cứu hộ';
-}
-
-function resolveAssignmentVehicleName(vehicleObj: any, fallbackName?: string): string {
-  if (vehicleObj && typeof vehicleObj === 'object') {
-    if (vehicleObj.name) return String(vehicleObj.name).trim();
-    if (vehicleObj.type) return resolveVehicleTypeLabel(vehicleObj.type);
-  }
-  return fallbackName ? String(fallbackName).trim() : '';
-}
-
 // Hàm ánh xạ Phương tiện từ MongoDB sang định dạng chuẩn Web
 function mapBackendVehicleToDomain(v: any): Vehicle {
   const teamObj = typeof v.teamId === 'object' && v.teamId ? v.teamId : null;
@@ -419,7 +388,20 @@ function mapBackendVehicleToDomain(v: any): Vehicle {
     vType = 'Tactical Truck';
   }
 
-  const typeLabel = resolveVehicleTypeLabel(rawType);
+  const typeLabelMap: Record<string, string> = {
+    BOAT: 'Ca-nô',
+    MOTORBOAT: 'Xuồng máy',
+    COMPOSITE_BOAT: 'Xuồng Composite',
+    RUBBER_BOAT: 'Xuồng cao su',
+    INFLATABLE_BOAT: 'Thuyền hơi',
+    JET_SKI: 'Mô-tô nước',
+    AMPHIBIOUS_VEHICLE: 'Xe lội nước',
+    AMBULANCE: 'Xe Cứu Thương',
+    PICKUP_4X4: 'Bán tải 4x4',
+    HIGH_CLEARANCE_TRUCK: 'Xe tải gầm cao',
+    TRUCK: 'Xe Tác Chiến',
+  };
+  const typeLabel = typeLabelMap[rawType] || 'Phương tiện';
 
   return {
     id: v._id,
@@ -639,7 +621,7 @@ function mapBackendVehicleToDomain(v: any): Vehicle {
                 rescuerName: assign.rescuerId?.fullName || assign.rescuerName || '',
                 rescuerRole: assign.rescuerRole || '',
                 vehicleId: assign.vehicleId?._id || assign.vehicleId || '',
-                vehicleName: resolveAssignmentVehicleName(assign.vehicleId, assign.vehicleName),
+                vehicleName: assign.vehicleId?.plateNumber || assign.vehicleName || '',
                 vehicleCapacity: String(assign.vehicleId?.capacity ?? ''),
                 status: assign.status,
                 priority: item.priority as any,
@@ -845,7 +827,7 @@ function mapBackendVehicleToDomain(v: any): Vehicle {
             rescuerName: assign.rescuerId?.fullName || assign.rescuerName || '',
             rescuerRole: assign.rescuerRole || '',
             vehicleId: assign.vehicleId?._id || assign.vehicleId || '',
-            vehicleName: resolveAssignmentVehicleName(assign.vehicleId, assign.vehicleName),
+            vehicleName: assign.vehicleId?.plateNumber || assign.vehicleName || '',
             vehicleCapacity: String(assign.vehicleId?.capacity ?? ''),
             status: assign.status,
             priority: updatedSos.priority as any,
@@ -927,7 +909,7 @@ function mapBackendVehicleToDomain(v: any): Vehicle {
 
         const teamName = (typeof teamObj === 'object' && teamObj ? teamObj.name || teamObj.teamName : null) || 'Đội Cứu Hộ';
         const rescuerName = (typeof rescuerObj === 'object' && rescuerObj ? rescuerObj.fullName : null) || 'Cứu Hộ Viên';
-        const assignedVehicleName = resolveAssignmentVehicleName(vehicleObj, assignmentData.vehicleName) || 'Phương tiện cứu hộ';
+        const vehiclePlate = (typeof vehicleObj === 'object' && vehicleObj ? vehicleObj.plateNumber : null) || 'Phương tiện';
 
         const existingAssign = domainDService.getAssignmentBySosId(targetSosId);
         domainDService.syncRealAssignment({
@@ -941,7 +923,7 @@ function mapBackendVehicleToDomain(v: any): Vehicle {
           rescuerName: rescuerName,
           rescuerRole: 'LEADER',
           vehicleId: typeof vehicleObj === 'object' && vehicleObj ? String(vehicleObj._id || '') : String(assignmentData.vehicleId || ''),
-          vehicleName: assignedVehicleName,
+          vehicleName: vehiclePlate,
           vehicleCapacity: String(vehicleObj?.capacity ?? ''),
           status: newStatus as AssignmentStatus,
           priority: assignmentData.priority,
@@ -1312,6 +1294,13 @@ function mapBackendVehicleToDomain(v: any): Vehicle {
     return domainDService.getAssignmentBySosId(selectedSos.id);
   }, [selectedSos]);
 
+  // Urgent local count (chỉ đếm các ca đang diễn ra, loại bỏ hoàn thành và đã hủy)
+  const localUrgentCount = useMemo(() => {
+    return authorScopedSosRequests.filter(
+      (s) => (s.priority === 'CRITICAL' || s.priority === 'HIGH') && !['COMPLETED', 'CANCELLED', 'REJECTED'].includes(s.status)
+    ).length;
+  }, [authorScopedSosRequests]);
+
   // Compute officer initials for avatar badge (e.g. "TC" for Trần Văn Cường)
   const officerFullName = activeOfficer?.fullName;
   const officerInitials = useMemo(() => {
@@ -1533,6 +1522,7 @@ function mapBackendVehicleToDomain(v: any): Vehicle {
         {/* Left: Sector & Status (Unified, cohesive cluster) */}
         <div className="author-header-left">
           <div className="author-jurisdiction-badge" title="Địa bàn tác chiến được giao quản lý">
+            <ShieldAlert size={14} className="author-shield-icon" />
             <span className="author-jurisdiction-name">
               {activeOfficer.role === 'ADMIN' ? 'Toàn TP Đà Nẵng' : (activeOfficer.jurisdictionAreaName || 'Phường An Hải')}
             </span>
@@ -1543,6 +1533,16 @@ function mapBackendVehicleToDomain(v: any): Vehicle {
           <span className="author-view-label">
             {activeOfficer.role === 'ADMIN' ? 'Giám sát cứu nạn toàn thành phố' : 'Điều hành tác chiến SOS'}
           </span>
+
+          {/* Integrated live status (immediately next to sector, not floating in the middle!) */}
+          <div className={`author-live-chip ${localUrgentCount > 0 ? 'urgent' : 'normal'}`}>
+            <span className="author-chip-dot" />
+            <span>
+              {localUrgentCount > 0
+                ? `${localUrgentCount} sự cố khẩn cấp`
+                : 'Trực ban 24/7'}
+            </span>
+          </div>
         </div>
 
         {/* Right: Actions, Officer Profile, Logout */}
@@ -1632,14 +1632,14 @@ function mapBackendVehicleToDomain(v: any): Vehicle {
             style={{
               width: '100%',
               maxWidth: 440,
-              backgroundColor: '#ffffff',
+              backgroundColor: 'var(--dm-surface)',
               borderRadius: 16,
               boxShadow: '0 25px 50px -12px rgba(15, 23, 42, 0.25), 0 0 0 1px rgba(226, 232, 240, 0.8)',
               overflow: 'hidden',
               display: 'flex',
               flexDirection: 'column',
               animation: 'sosModalPopCenter 0.22s cubic-bezier(0.16, 1, 0.3, 1)',
-              border: '1.5px solid #e2e8f0',
+              border: '1.5px solid var(--dm-border)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -1651,8 +1651,8 @@ function mapBackendVehicleToDomain(v: any): Vehicle {
                   <div
                     style={{
                       padding: '16px 20px',
-                      background: isSuccess ? '#f0fdf4' : '#fef2f2',
-                      borderBottom: `1px solid ${isSuccess ? '#bbf7d0' : '#fecaca'}`,
+                      background: isSuccess ? 'var(--dm-green-bg)' : 'var(--dm-red-bg)',
+                      borderBottom: `1px solid ${isSuccess ? 'var(--dm-green-border)' : 'var(--dm-red-border)'}`,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
@@ -1665,8 +1665,8 @@ function mapBackendVehicleToDomain(v: any): Vehicle {
                           width: 36,
                           height: 36,
                           borderRadius: 10,
-                          backgroundColor: isSuccess ? '#dcfce7' : '#fee2e2',
-                          color: isSuccess ? '#16a34a' : '#dc2626',
+                          backgroundColor: isSuccess ? 'var(--dm-green-bg)' : 'var(--dm-red-bg)',
+                          color: isSuccess ? 'var(--dm-green-text)' : 'var(--dm-red-text)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -1681,7 +1681,7 @@ function mapBackendVehicleToDomain(v: any): Vehicle {
                             margin: 0,
                             fontSize: 15,
                             fontWeight: 800,
-                            color: isSuccess ? '#166534' : '#991b1b',
+                            color: isSuccess ? 'var(--dm-green-text)' : 'var(--dm-red-text)',
                           }}
                         >
                           {isSuccess ? 'Thông Báo Tác Chiến' : 'Lưu Ý Điều Phối'}
@@ -1689,7 +1689,7 @@ function mapBackendVehicleToDomain(v: any): Vehicle {
                         <span
                           style={{
                             fontSize: 11.5,
-                            color: isSuccess ? '#15803d' : '#b91c1c',
+                            color: isSuccess ? 'var(--dm-green-text)' : 'var(--dm-red-text)',
                             fontWeight: 600,
                           }}
                         >
@@ -1704,7 +1704,7 @@ function mapBackendVehicleToDomain(v: any): Vehicle {
                       style={{
                         background: 'transparent',
                         border: 'none',
-                        color: '#64748b',
+                        color: 'var(--dm-text-muted)',
                         cursor: 'pointer',
                         padding: 6,
                         borderRadius: 6,
@@ -1724,7 +1724,7 @@ function mapBackendVehicleToDomain(v: any): Vehicle {
                       style={{
                         fontSize: 14,
                         lineHeight: 1.6,
-                        color: '#1e293b',
+                        color: 'var(--dm-text-body)',
                         fontWeight: 600,
                       }}
                     >

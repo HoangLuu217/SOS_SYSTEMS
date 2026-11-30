@@ -5,14 +5,27 @@ import {
   Lock as LockIcon,
   Unlock,
   Search,
-  MapPin,
   Filter,
   X,
   RotateCcw,
   FileQuestion,
+  Eye,
 } from 'lucide-react';
-import { fetchAdminUsers, updateUserStatus } from '@/api';
+import { fetchAdminUsers, updateUserStatus, deleteAdminUser } from '@/api';
 import { toast } from '@/components/common/toast';
+import { DaNangAreaSelect } from '@/components/common/DaNangAreaSelect';
+import { UserDetailSheet, UserFullPageDetail } from '@/components/common/UserDetailSheet';
+import { SyncLogoLoader } from '@/components/common/SyncLogoLoader';
+import { useAdministrativeFilter } from '@/hooks/useAdministrativeFilter';
+import {
+  ExcelExportButton,
+  TableBulkActionBar,
+  TableRowCheckbox,
+  TableSelectAllCheckbox,
+  runBulkOperation,
+  useTableSelection,
+} from '@/components/common/TableBulkKit';
+import { exportTableToExcel } from '@/utils/tableExcelExport';
 import './CitizensManagementView.css';
 
 interface CitizenUser {
@@ -38,12 +51,18 @@ const removeVietnameseTones = (str: string): string => {
 
 export const CitizensManagementView: React.FC = () => {
   const [citizens, setCitizens] = useState<CitizenUser[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [selectedCitizenId, setSelectedCitizenId] = useState<string | null>(null);
+  const [fullPageCitizenId, setFullPageCitizenId] = useState<string | null>(null);
 
   // Bộ lọc & Tìm kiếm
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedWard, setSelectedWard] = useState('ALL');
   const [selectedStatus, setSelectedStatus] = useState('ALL');
+  const { wards: daNangWards, wardsLoading: daNangWardsLoading } = useAdministrativeFilter({
+    isAdmin: true,
+    wardsScopeProvince: 'Đà Nẵng',
+  });
 
   const loadData = async () => {
     try {
@@ -83,49 +102,20 @@ export const CitizensManagementView: React.FC = () => {
     }
   };
 
-  // Trích xuất danh sách Phường / Xã tự động từ địa chỉ thực tế trong CSDL
-  const wardOptions = useMemo(() => {
-    const wardCountMap = new Map<string, number>();
-
-    citizens.forEach((u) => {
-      const addr = u.address || '';
-      if (!addr || addr.toLowerCase().includes('chưa cung cấp')) return;
-
-      const matches = Array.from(addr.matchAll(/(phường|xã|thị trấn)\s+([^,]+)/gi));
-      if (matches.length > 0) {
-        matches.forEach((m) => {
-          const type = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
-          const name = m[2].trim();
-          const fullWard = `${type} ${name}`;
-          wardCountMap.set(fullWard, (wardCountMap.get(fullWard) || 0) + 1);
-        });
-      } else {
-        const dMatch = addr.match(/(quận|huyện|thị xã)\s+([^,]+)/i);
-        if (dMatch) {
-          const type = dMatch[1].charAt(0).toUpperCase() + dMatch[1].slice(1).toLowerCase();
-          const name = dMatch[2].trim();
-          const fullDistrict = `${type} ${name}`;
-          wardCountMap.set(fullDistrict, (wardCountMap.get(fullDistrict) || 0) + 1);
-        }
-      }
-    });
-
-    return Array.from(wardCountMap.entries())
-      .map(([ward, count]) => ({ ward, count }))
-      .sort((a, b) => a.ward.localeCompare(b.ward, 'vi'));
-  }, [citizens]);
-
   // Lọc danh sách người dân theo điều kiện tìm kiếm và bộ lọc
   const filteredCitizens = useMemo(() => {
     const rawSearch = searchTerm.trim().toLowerCase();
     const cleanSearch = removeVietnameseTones(rawSearch);
 
     return citizens.filter((u) => {
-      // 1. Lọc theo Phường / Xã
+      // 1. Lọc theo địa bàn Đà Nẵng
       if (selectedWard !== 'ALL') {
         const addrClean = removeVietnameseTones(u.address || '');
-        const wardClean = removeVietnameseTones(selectedWard);
-        if (!addrClean.includes(wardClean)) {
+        const wardFullClean = removeVietnameseTones(selectedWard);
+        const wardCoreClean = wardFullClean
+          .replace(/^(phuong|xa|dac khu|thi tran|quan|huyen|thi xa)\s+/i, '')
+          .trim();
+        if (!addrClean.includes(wardFullClean) && (!wardCoreClean || !addrClean.includes(wardCoreClean))) {
           return false;
         }
       }
@@ -163,26 +153,136 @@ export const CitizensManagementView: React.FC = () => {
     setSelectedStatus('ALL');
   };
 
+  const citizenSelection = useTableSelection(filteredCitizens.map((u) => u._id));
+
+  const handleExportCitizensExcel = (onlySelected = false) => {
+    const targetRows = onlySelected
+      ? filteredCitizens.filter((u) => citizenSelection.selectedIds.has(u._id))
+      : filteredCitizens;
+    if (targetRows.length === 0) {
+      toast.warning('Không có dữ liệu người dân để xuất Excel.');
+      return;
+    }
+    exportTableToExcel({
+      title: 'DANH SÁCH TÀI KHOẢN NGƯỜI DÂN',
+      subtitle: onlySelected
+        ? `Xuất ${targetRows.length} tài khoản đã chọn`
+        : `Tổng hợp ${targetRows.length} tài khoản người dân`,
+      sheetName: 'Nguoi dan',
+      fileNamePrefix: 'Danh_sach_nguoi_dan',
+      columns: [
+        { header: 'STT', width: 6, align: 'center' },
+        { header: 'Họ và tên', width: 26 },
+        { header: 'Số điện thoại', width: 16, align: 'center' },
+        { header: 'Email', width: 28 },
+        { header: 'Địa chỉ', width: 38 },
+        { header: 'Trạng thái', width: 15, align: 'center' },
+      ],
+      rows: targetRows.map((u, idx) => [
+        idx + 1,
+        u.fullName || '—',
+        u.phone || 'Chưa có',
+        u.email || 'Chưa có',
+        u.address || 'Chưa cung cấp',
+        u.status === 'ACTIVE' ? 'Hoạt động' : 'Tạm khóa',
+      ]),
+    });
+    toast.success(`Đã xuất Excel ${targetRows.length} tài khoản người dân.`);
+  };
+
+  const handleBulkSuspendCitizens = async () => {
+    const ids = Array.from(citizenSelection.selectedIds);
+    const { succeeded, failed } = await runBulkOperation(ids, (id) =>
+      updateUserStatus(id, 'SUSPENDED')
+    );
+    if (succeeded.length > 0) {
+      toast.success(`Đã khóa ${succeeded.length} tài khoản người dân.`);
+    }
+    if (failed.length > 0) {
+      toast.error(`Không thể khóa ${failed.length} tài khoản: ${failed[0].error}`);
+    }
+    citizenSelection.clearSelection();
+    await loadData();
+  };
+
+  const handleBulkDeleteCitizens = async () => {
+    const ids = Array.from(citizenSelection.selectedIds);
+    const { succeeded, failed } = await runBulkOperation(ids, (id) => deleteAdminUser(id));
+    if (succeeded.length > 0) {
+      toast.success(`Đã xóa ${succeeded.length} tài khoản người dân.`);
+    }
+    if (failed.length > 0) {
+      toast.error(`Không thể xóa ${failed.length} tài khoản: ${failed[0].error}`);
+    }
+    citizenSelection.clearSelection();
+    await loadData();
+  };
+
+  const handleDeleteSingleCitizen = async (userId: string) => {
+    try {
+      setLoading(true);
+      await deleteAdminUser(userId);
+      toast.success('Đã xóa tài khoản người dân.', 'Xóa tài khoản');
+      if (selectedCitizenId === userId) setSelectedCitizenId(null);
+      if (fullPageCitizenId === userId) setFullPageCitizenId(null);
+      await loadData();
+    } catch (err: any) {
+      toast.error(err?.message || 'Lỗi server', 'Không thể xóa tài khoản');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const selectedCitizen = useMemo(
+    () => (selectedCitizenId ? citizens.find((u) => u._id === selectedCitizenId) ?? null : null),
+    [citizens, selectedCitizenId]
+  );
+
+  const fullPageCitizen = useMemo(
+    () => (fullPageCitizenId ? citizens.find((u) => u._id === fullPageCitizenId) ?? null : null),
+    [citizens, fullPageCitizenId]
+  );
+
+  if (fullPageCitizen) {
+    return (
+      <div className="sos-views-container">
+        <UserFullPageDetail
+          variant="citizen"
+          record={fullPageCitizen}
+          busy={loading}
+          backLabel="Tất cả người dân"
+          onBack={() => setFullPageCitizenId(null)}
+          onToggleStatus={(id, st) => void handleToggleUserStatus(id, st)}
+          onDelete={(id) => void handleDeleteSingleCitizen(id)}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="sos-views-container">
       <div className="sos-view-card">
         <div className="sos-view-card-header">
           <div className="sos-view-card-title">
             <Users size={18} color="#ef4444" />
-            <span>
-              Quản Lý Tài Khoản Người Dân Thực Tế Trong Database ({citizens.length} người dùng)
-            </span>
+            <span>Người dân ({citizens.length})</span>
           </div>
-          <button
-            type="button"
-            className="sos-btn-action"
-            style={{ backgroundColor: '#1e293b', color: '#f1f5f9', border: '1px solid #475569' }}
-            onClick={loadData}
-            disabled={loading}
-          >
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-            <span>Làm mới</span>
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <ExcelExportButton
+              onClick={() => handleExportCitizensExcel(false)}
+              disabled={filteredCitizens.length === 0}
+              title="Xuất danh sách tài khoản người dân ra Excel (.xlsx)"
+            />
+            <button
+              type="button"
+              className="sos-btn sos-btn--outline sos-btn--sm"
+              onClick={loadData}
+              disabled={loading}
+            >
+              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+              <span>Làm mới</span>
+            </button>
+          </div>
         </div>
 
         {/* THANH TÌM KIẾM VÀ BỘ LỌC PHƯỜNG / XÃ */}
@@ -209,22 +309,14 @@ export const CitizensManagementView: React.FC = () => {
             )}
           </div>
 
-          {/* Bộ lọc theo Phường / Xã */}
-          <div className="sos-citizen-filter-select-wrap">
-            <MapPin size={15} className="sos-citizen-select-icon" />
-            <select
-              value={selectedWard}
-              onChange={(e) => setSelectedWard(e.target.value)}
-              className="sos-citizen-select"
-            >
-              <option value="ALL">Tất cả Phường / Xã ({citizens.length})</option>
-              {wardOptions.map((w) => (
-                <option key={w.ward} value={w.ward}>
-                  {w.ward} ({w.count})
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Bộ lọc địa bàn Đà Nẵng đồng bộ */}
+          <DaNangAreaSelect
+            wards={daNangWards}
+            loading={daNangWardsLoading}
+            valueKey="name"
+            value={selectedWard}
+            onChange={setSelectedWard}
+          />
 
           {/* Bộ lọc theo Trạng thái */}
           <div className="sos-citizen-filter-select-wrap">
@@ -259,11 +351,35 @@ export const CitizensManagementView: React.FC = () => {
           </div>
         </div>
 
+        {/* THANH THAO TÁC HÀNG LOẠT */}
+        <TableBulkActionBar
+          selectedCount={citizenSelection.selectedCount}
+          totalFilteredCount={filteredCitizens.length}
+          unitLabel="tài khoản"
+          onSelectAllFiltered={citizenSelection.selectAllFiltered}
+          onClearSelection={citizenSelection.clearSelection}
+          onExportSelected={() => handleExportCitizensExcel(true)}
+          onCloseSelected={handleBulkSuspendCitizens}
+          closeLabel="Khóa đã chọn"
+          closeConfirmTitle={`Khóa ${citizenSelection.selectedCount} tài khoản người dân?`}
+          closeConfirmDesc="Các tài khoản đã chọn sẽ chuyển sang trạng thái Tạm khóa (SUSPENDED)."
+          onDeleteSelected={handleBulkDeleteCitizens}
+          deleteLabel="Xóa đã chọn"
+        />
+
         {/* BẢNG DANH SÁCH TÀI KHOẢN NGƯỜI DÂN */}
         <div className="sos-table-wrapper">
           <table className="sos-table">
             <thead>
               <tr>
+                <th className="sos-checkbox-col">
+                  <TableSelectAllCheckbox
+                    checked={citizenSelection.allVisibleSelected}
+                    indeterminate={citizenSelection.someVisibleSelected}
+                    disabled={filteredCitizens.length === 0}
+                    onChange={citizenSelection.toggleSelectVisible}
+                  />
+                </th>
                 <th>Họ và tên</th>
                 <th>Số điện thoại</th>
                 <th>Email</th>
@@ -273,9 +389,15 @@ export const CitizensManagementView: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {filteredCitizens.length === 0 ? (
+              {loading && citizens.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="sos-empty-table-cell">
+                  <td colSpan={7} style={{ textAlign: 'center', padding: '16px 20px' }}>
+                    <SyncLogoLoader size="md" message="Đang tải danh sách người dân..." />
+                  </td>
+                </tr>
+              ) : filteredCitizens.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="sos-empty-table-cell">
                     <div className="sos-empty-table-inner">
                       <FileQuestion size={36} color="#94a3b8" />
                       <span className="sos-empty-table-title">
@@ -300,7 +422,19 @@ export const CitizensManagementView: React.FC = () => {
                 </tr>
               ) : (
                 filteredCitizens.map((u) => (
-                  <tr key={u._id}>
+                  <tr
+                    key={u._id}
+                    onClick={() => setSelectedCitizenId(u._id)}
+                    style={{ cursor: 'pointer' }}
+                    title="Nhấn để xem chi tiết tài khoản"
+                  >
+                    <td className="sos-checkbox-col" onClick={(e) => e.stopPropagation()}>
+                      <TableRowCheckbox
+                        checked={citizenSelection.isSelected(u._id)}
+                        onChange={() => citizenSelection.toggleRow(u._id)}
+                        ariaLabel={`Chọn tài khoản ${u.fullName}`}
+                      />
+                    </td>
                     <td>
                       <strong>{u.fullName}</strong>
                     </td>
@@ -312,16 +446,27 @@ export const CitizensManagementView: React.FC = () => {
                         {u.status}
                       </span>
                     </td>
-                    <td>
-                      <button
-                        type="button"
-                        className={`sos-btn-action ${u.status === 'ACTIVE' ? 'danger' : 'success'}`}
-                        onClick={() => handleToggleUserStatus(u._id, u.status)}
-                        disabled={loading}
-                      >
-                        {u.status === 'ACTIVE' ? <LockIcon size={12} /> : <Unlock size={12} />}
-                        <span>{u.status === 'ACTIVE' ? 'Khóa' : 'Kích hoạt'}</span>
-                      </button>
+                    <td onClick={(e) => e.stopPropagation()}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="sos-btn-action"
+                          onClick={() => setSelectedCitizenId(u._id)}
+                          title="Xem chi tiết hồ sơ"
+                        >
+                          <Eye size={12} />
+                          <span>Xem</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`sos-btn-action ${u.status === 'ACTIVE' ? 'danger' : 'success'}`}
+                          onClick={() => handleToggleUserStatus(u._id, u.status)}
+                          disabled={loading}
+                        >
+                          {u.status === 'ACTIVE' ? <LockIcon size={12} /> : <Unlock size={12} />}
+                          <span>{u.status === 'ACTIVE' ? 'Khóa' : 'Kích hoạt'}</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -330,6 +475,21 @@ export const CitizensManagementView: React.FC = () => {
           </table>
         </div>
       </div>
+
+      <UserDetailSheet
+        variant="citizen"
+        record={selectedCitizen}
+        busy={loading}
+        onOpenChange={(open) => {
+          if (!open) setSelectedCitizenId(null);
+        }}
+        onOpenFullPage={(rec) => {
+          setSelectedCitizenId(null);
+          setFullPageCitizenId(rec._id);
+        }}
+        onToggleStatus={(id, st) => void handleToggleUserStatus(id, st)}
+        onDelete={(id) => void handleDeleteSingleCitizen(id)}
+      />
     </div>
   );
 };

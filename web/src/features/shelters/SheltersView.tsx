@@ -17,8 +17,14 @@ import {
   Edit,
   RotateCcw,
   EyeOff,
-  FileSpreadsheet
 } from 'lucide-react';
+import {
+  ExcelExportButton,
+  TableBulkActionBar,
+  TableRowCheckbox,
+  TableSelectAllCheckbox,
+  runBulkOperation,
+} from '@/components/common/TableBulkKit';
 import {
   exportWorkbookSheets,
   buildSheetFormHeader,
@@ -40,6 +46,7 @@ import {
 import { MultiImageUploader } from '@/components/common/MultiImageUploader';
 import { PhotoLightboxModal, type PhotoLightboxState } from '@/components/common/PhotoLightboxModal';
 import { SearchableSelect } from '@/components/common/SearchableSelect';
+import { DaNangAreaSelect } from '@/components/common/DaNangAreaSelect';
 import {
   appendPendingImageFiles,
   removePendingImageItem,
@@ -48,6 +55,8 @@ import {
   type PendingUploadImage,
 } from '@/utils/imageUpload';
 import { LocationSearchMapPicker } from '@/components/common/LocationSearchMapPicker';
+import { DetailSheet } from '@/components/common/DetailSheet';
+import { SyncLogoLoader } from '@/components/common/SyncLogoLoader';
 import { domainDService, JURISDICTION_CONFIGS, type JurisdictionConfig } from '@/services/domainDService';
 import { FALLBACK_SHELTERS } from '@/constants';
 import { useGlobalModals } from '@/hooks/useGlobalModals';
@@ -76,7 +85,7 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
 }) => {
   const { showToast, setConfirmModal, renderGlobalModals } = useGlobalModals();
   const [areas, setAreas] = useState<AdministrativeAreaItem[]>(propAreas);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [refreshIndex, setRefreshIndex] = useState(0);
   const refreshData = () => setRefreshIndex((prev) => prev + 1);
 
@@ -534,19 +543,19 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
 
     const getShelterStatusBadge = (status: string, currentOccupancy = 0, capacity = 0) => {
       if (status === 'MAINTENANCE') {
-        return { label: 'Đang bảo trì', bg: '#fffbeb', color: '#b45309', border: '#fef3c7', dot: '#d97706' };
+        return { label: 'Đang bảo trì', bg: 'var(--dm-amber-bg)', color: 'var(--dm-amber-text)', border: 'var(--dm-amber-border)', dot: '#d97706' };
       }
       if (status === 'INACTIVE') {
-        return { label: 'Tạm ngưng', bg: '#f8fafc', color: '#475569', border: '#e2e8f0', dot: '#94a3b8' };
+        return { label: 'Tạm ngưng', bg: 'var(--dm-surface-subtle)', color: 'var(--dm-text-secondary)', border: 'var(--dm-border)', dot: '#94a3b8' };
       }
       const { isOverloaded, isFull } = getShelterOccupancyMetrics(currentOccupancy, capacity);
       if (isOverloaded) {
-        return { label: 'Quá tải', bg: '#fef2f2', color: '#991b1b', border: '#fca5a5', dot: '#b91c1c' };
+        return { label: 'Quá tải', bg: 'var(--dm-red-bg)', color: 'var(--dm-red-text)', border: 'var(--dm-red-border)', dot: '#b91c1c' };
       }
       if (isFull || status === 'FULL') {
-        return { label: 'Đã đầy', bg: '#fef2f2', color: '#b91c1c', border: '#fecaca', dot: '#dc2626' };
+        return { label: 'Đã đầy', bg: 'var(--dm-red-bg)', color: 'var(--dm-red-text)', border: 'var(--dm-red-border)', dot: '#dc2626' };
       }
-      return { label: 'Sẵn sàng', bg: '#f0f9ff', color: '#0284c7', border: '#bae6fd', dot: '#0284c7' };
+      return { label: 'Sẵn sàng', bg: 'var(--dm-blue-bg)', color: 'var(--dm-blue-text)', border: 'var(--dm-blue-border)', dot: '#0284c7' };
     };
 
     const formatShelterTime = (iso?: string) => {
@@ -669,8 +678,11 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
       setShelterPage(1);
     };
 
-    const handleExportSheltersExcel = () => {
-      if (sortedShelters.length === 0) {
+    const handleExportSheltersExcel = (onlySelected = false) => {
+      const targetList = onlySelected
+        ? sortedShelters.filter((sh) => selectedShelterIds.includes(sh._id))
+        : sortedShelters;
+      if (targetList.length === 0) {
         showToast('Chưa có điểm trú ẩn nào để xuất file Excel!', 'error');
         return;
       }
@@ -695,7 +707,7 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
       let totalAvailable = 0;
       let activeCount = 0;
 
-      const dataMatrix = sortedShelters.map((sh, idx) => {
+      const dataMatrix = targetList.map((sh, idx) => {
         const statusInfo = getShelterStatusBadge(sh.status, sh.currentOccupancy, sh.capacity);
         const cap = sh.capacity || 0;
         const occ = sh.currentOccupancy || 0;
@@ -737,10 +749,10 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
 
       const { rows, merges } = buildSheetFormHeader(
         'BÁO CÁO DANH SÁCH ĐIỂM TRÚ ẨN & CƠ SỞ AN TOÀN — HỆ THỐNG CỨU HỘ KHẨN CẤP (SOS)',
-        `Thời gian xuất: ${formatDateVi(new Date().toISOString())} | Tổng số điểm trú ẩn: ${sortedShelters.length}`,
+        `Thời gian xuất: ${formatDateVi(new Date().toISOString())} | Tổng số điểm trú ẩn: ${targetList.length}`,
         headers.length,
         [
-          ['Đơn vị xuất báo cáo', user?.fullName || 'Quản trị viên SOS', 'Tổng số điểm trú ẩn', sortedShelters.length],
+          ['Đơn vị xuất báo cáo', user?.fullName || 'Quản trị viên SOS', 'Tổng số điểm trú ẩn', targetList.length],
           ['Tổng đang lưu trú (người)', totalOccupancy, 'Tổng sức chứa tối đa (người)', totalCapacity],
           ['Tổng chỗ trống khả dụng', totalAvailable, 'Số điểm đang hoạt động', activeCount],
         ]
@@ -748,7 +760,7 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
 
       appendDataTable(rows, headers, dataMatrix, [
         'TỔNG',
-        `${sortedShelters.length} điểm trú ẩn`,
+        `${targetList.length} điểm trú ẩn`,
         '',
         '',
         totalOccupancy,
@@ -772,17 +784,17 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
         ],
         `Bao_cao_diem_tru_an_${new Date().toISOString().slice(0, 10)}.xlsx`
       );
-      showToast(`Đã xuất ${sortedShelters.length} điểm trú ẩn an toàn ra file Excel!`, 'success');
+      showToast(`Đã xuất ${targetList.length} điểm trú ẩn an toàn ra file Excel!`, 'success');
     };
 
     const renderSortIcon = (field: typeof shelterSortField) => {
       if (shelterSortField !== field) {
-        return <ArrowUpDown size={12} style={{ color: '#94a3b8', marginLeft: '6px', opacity: 0.6 }} />;
+        return <ArrowUpDown size={12} style={{ color: 'var(--dm-text-muted)', marginLeft: '6px', opacity: 0.6 }} />;
       }
       return shelterSortOrder === 'asc' ? (
-        <ArrowUp size={12} style={{ color: '#0284c7', marginLeft: '6px' }} />
+        <ArrowUp size={12} style={{ color: 'var(--dm-blue-text)', marginLeft: '6px' }} />
       ) : (
-        <ArrowDown size={12} style={{ color: '#0284c7', marginLeft: '6px' }} />
+        <ArrowDown size={12} style={{ color: 'var(--dm-blue-text)', marginLeft: '6px' }} />
       );
     };
 
@@ -859,9 +871,9 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
       setIsCreateShelterOpen(true);
     };
 
-    // Mở Form Chỉnh Sửa Điểm Trú Ẩn
+    // Mở Form Chỉnh Sửa Điểm Trú Ẩn ngay trong DetailSheet
     const handleOpenEditShelterModal = (sh: SafeLocationItem) => {
-      setDetailShelter(null);
+      setDetailShelter(sh);
       setEditingShelter(sh);
       setEditShelterName(sh.name || '');
       setEditShelterType(sh.type || 'EVACUATION_CENTER');
@@ -1232,42 +1244,27 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
       }
     };
 
-    // Ẩn hàng loạt cơ sở đã chọn
-    const handleBulkHideShelters = () => {
+    // Đóng / Ẩn hàng loạt cơ sở đã chọn (xác nhận bởi TableBulkActionBar)
+    const handleBulkHideShelters = async () => {
       if (selectedShelterIds.length === 0) return;
-      const count = selectedShelterIds.length;
-      setConfirmModal({
-        isOpen: true,
-        title: `Xác nhận ẩn ${count} điểm trú ẩn đã chọn`,
-        message: `Bạn có chắc chắn muốn ẩn ${count} cơ sở an toàn đã chọn không? Trạng thái các cơ sở này sẽ được chuyển sang Tạm ngưng hoạt động (INACTIVE).`,
-        type: 'warning',
-        confirmText: `Xác nhận ẩn (${count})`,
-        cancelText: 'Hủy bỏ',
-        onConfirm: async () => {
-          setIsBulkShelterAction(true);
-          try {
-            let successCount = 0;
-            await Promise.allSettled(
-              selectedShelterIds.map(async (id) => {
-                const res = await updateSafeLocation(id, { status: 'INACTIVE' });
-                if (res.success && res.data) {
-                  successCount++;
-                  setShelters((prev) => prev.map((s) => (s._id === id ? res.data : s)));
-                }
-              })
-            );
-            setSelectedShelterIds([]);
-            refreshData();
-            window.dispatchEvent(new CustomEvent('sos_data_updated'));
-            setConfirmModal((c) => ({ ...c, isOpen: false }));
-            showToast(`✅ Đã chuyển ${successCount} cơ sở an toàn sang Tạm ngưng hoạt động (ẩn)!`, 'success');
-          } catch (err: any) {
-            showToast('❌ Có lỗi khi ẩn hàng loạt: ' + (err.message || 'Lỗi không xác định'), 'error');
-          } finally {
-            setIsBulkShelterAction(false);
-          }
-        },
-      });
+      setIsBulkShelterAction(true);
+      try {
+        const ids = [...selectedShelterIds];
+        const { succeeded, failed } = await runBulkOperation(ids, (id) =>
+          updateSafeLocation(id, { status: 'INACTIVE' })
+        );
+        if (succeeded.length > 0) {
+          showToast(`✅ Đã đóng / tạm ngưng ${succeeded.length} cơ sở an toàn!`, 'success');
+        }
+        if (failed.length > 0) {
+          showToast(`⚠️ Không thể cập nhật ${failed.length} cơ sở.`, 'warning');
+        }
+        setSelectedShelterIds([]);
+        refreshData();
+        window.dispatchEvent(new CustomEvent('sos_data_updated'));
+      } finally {
+        setIsBulkShelterAction(false);
+      }
     };
 
     // Mở lại hoạt động hàng loạt cơ sở đã chọn
@@ -1308,57 +1305,30 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
       });
     };
 
-    // Xóa vĩnh viễn hàng loạt cơ sở đã chọn
-    const handleBulkDeleteShelters = () => {
+    // Xóa vĩnh viễn hàng loạt cơ sở đã chọn (xác nhận bởi TableBulkActionBar)
+    const handleBulkDeleteShelters = async () => {
       if (selectedShelterIds.length === 0) return;
-      const count = selectedShelterIds.length;
-      setConfirmModal({
-        isOpen: true,
-        title: `Xác nhận xóa vĩnh viễn ${count} điểm trú ẩn đã chọn`,
-        message: `Bạn có chắc chắn muốn xóa vĩnh viễn ${count} cơ sở an toàn đã chọn không? Thao tác này sẽ gỡ bỏ dữ liệu hoàn toàn khỏi cơ sở dữ liệu và bản đồ cứu hộ.`,
-        type: 'danger',
-        confirmText: `Xác nhận xóa vĩnh viễn (${count})`,
-        cancelText: 'Hủy bỏ',
-        onConfirm: async () => {
-          setIsBulkShelterAction(true);
-          try {
-            let successCount = 0;
-            let failCount = 0;
-            await Promise.allSettled(
-              selectedShelterIds.map(async (id) => {
-                try {
-                  const res = await deleteSafeLocation(id);
-                  if (res.success) {
-                    successCount++;
-                  } else {
-                    failCount++;
-                  }
-                } catch {
-                  failCount++;
-                }
-              })
-            );
-            const deletedIdSet = new Set(selectedShelterIds);
-            setShelters((prev) => prev.filter((s) => !deletedIdSet.has(s._id)));
-            if (detailShelter && deletedIdSet.has(detailShelter._id)) {
-              setDetailShelter(null);
-            }
-            setSelectedShelterIds([]);
-            refreshData();
-            window.dispatchEvent(new CustomEvent('sos_data_updated'));
-            setConfirmModal((c) => ({ ...c, isOpen: false }));
-            if (failCount === 0) {
-              showToast(`✅ Đã xóa vĩnh viễn ${successCount} cơ sở an toàn thành công!`, 'success');
-            } else {
-              showToast(`⚠️ Đã xóa ${successCount} cơ sở, ${failCount} cơ sở thất bại.`, 'warning');
-            }
-          } catch (err: any) {
-            showToast('❌ Có lỗi khi xóa hàng loạt: ' + (err.message || 'Lỗi không xác định'), 'error');
-          } finally {
-            setIsBulkShelterAction(false);
+      setIsBulkShelterAction(true);
+      try {
+        const ids = [...selectedShelterIds];
+        const { succeeded, failed } = await runBulkOperation(ids, (id) => deleteSafeLocation(id));
+        if (succeeded.length > 0) {
+          const deletedIdSet = new Set(succeeded);
+          setShelters((prev) => prev.filter((s) => !deletedIdSet.has(s._id)));
+          if (detailShelter && deletedIdSet.has(detailShelter._id)) {
+            setDetailShelter(null);
           }
-        },
-      });
+          showToast(`✅ Đã xóa vĩnh viễn ${succeeded.length} cơ sở an toàn!`, 'success');
+        }
+        if (failed.length > 0) {
+          showToast(`⚠️ Không thể xóa ${failed.length} cơ sở.`, 'warning');
+        }
+        setSelectedShelterIds([]);
+        refreshData();
+        window.dispatchEvent(new CustomEvent('sos_data_updated'));
+      } finally {
+        setIsBulkShelterAction(false);
+      }
     };
 
     const renderCapacityOccupancyFields = ({
@@ -1385,8 +1355,8 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
       return (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
           <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
-              Sức chứa tối đa (người) <span style={{ color: '#dc2626' }}>*</span>
+            <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
+              Sức chứa tối đa (người) <span style={{ color: 'var(--dm-red-text)' }}>*</span>
             </label>
             <input
               type="number"
@@ -1398,16 +1368,16 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                 width: '100%',
                 padding: '8px 12px',
                 borderRadius: '6px',
-                border: errors.capacity ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
-                background: errors.capacity ? '#fff5f5' : '#ffffff',
+                border: errors.capacity ? '1.5px solid #dc2626' : '1px solid var(--dm-border-strong)',
+                background: errors.capacity ? '#fff5f5' : 'var(--dm-surface)',
                 fontSize: '13px',
-                color: '#0f172a',
+                color: 'var(--dm-text-strong)',
                 boxSizing: 'border-box',
                 outline: 'none',
               }}
             />
             {errors.capacity && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: '#dc2626', fontSize: '11.5px', fontWeight: 500 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: 'var(--dm-red-text)', fontSize: '11.5px', fontWeight: 500 }}>
                 <AlertTriangle size={12} style={{ flexShrink: 0 }} />
                 <span>{errors.capacity}</span>
               </div>
@@ -1415,7 +1385,7 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
+            <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
               {occupancyLabel}
             </label>
             <input
@@ -1428,21 +1398,21 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                 width: '100%',
                 padding: '8px 12px',
                 borderRadius: '6px',
-                border: activeOccupancyErr ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
+                border: activeOccupancyErr ? '1.5px solid #dc2626' : '1px solid var(--dm-border-strong)',
                 fontSize: '13px',
-                color: '#0f172a',
-                background: activeOccupancyErr ? '#fff5f5' : '#ffffff',
+                color: 'var(--dm-text-strong)',
+                background: activeOccupancyErr ? '#fff5f5' : 'var(--dm-surface)',
                 boxSizing: 'border-box',
                 outline: 'none',
               }}
             />
             {activeOccupancyErr ? (
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '4px', marginTop: '4px', color: '#dc2626', fontSize: '11.5px', fontWeight: 500 }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '4px', marginTop: '4px', color: 'var(--dm-red-text)', fontSize: '11.5px', fontWeight: 500 }}>
                 <AlertTriangle size={12} style={{ flexShrink: 0, marginTop: '2px' }} />
                 <span>{activeOccupancyErr}</span>
               </div>
             ) : capacity > 0 && metrics.isOverloaded ? (
-              <div style={{ marginTop: '4px', color: '#b45309', fontSize: '11.5px', fontWeight: 600 }}>
+              <div style={{ marginTop: '4px', color: 'var(--dm-amber-text)', fontSize: '11.5px', fontWeight: 600 }}>
                 Quá tải ({metrics.percent}% • vượt {metrics.overloadCount.toLocaleString()} người)
               </div>
             ) : null}
@@ -1453,28 +1423,11 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
 
     const actionButtons = (
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-        <button
-          type="button"
-          onClick={handleExportSheltersExcel}
-          style={{
-            padding: '7px 12px',
-            borderRadius: 8,
-            border: '1px solid #bbf7d0',
-            background: '#f0fdf4',
-            color: '#15803d',
-            fontSize: '13px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            whiteSpace: 'nowrap',
-          }}
+        <ExcelExportButton
+          onClick={() => handleExportSheltersExcel(false)}
+          disabled={sortedShelters.length === 0}
           title="Xuất danh sách điểm trú ẩn đang lọc ra file Excel có biểu mẫu"
-        >
-          <FileSpreadsheet size={15} />
-          <span>Xuất Excel</span>
-        </button>
+        />
 
         <button
           type="button"
@@ -1483,9 +1436,6 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
           style={{
             padding: '8px 16px',
             fontSize: '13px',
-            backgroundColor: '#0284c7',
-            color: '#ffffff',
-            borderColor: '#0284c7',
             display: 'flex',
             alignItems: 'center',
             gap: '6px',
@@ -1521,8 +1471,8 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
               justifyContent: 'space-between',
               alignItems: 'center',
               padding: '8px 14px',
-              background: '#ffffff',
-              border: '1px solid #cbd5e1',
+              background: 'var(--dm-surface)',
+              border: '1px solid var(--dm-border-strong)',
               borderRadius: '8px',
               boxShadow: '0 1px 3px rgba(0, 0, 0, 0.04)',
               flexWrap: 'wrap',
@@ -1531,10 +1481,10 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <MapPin size={16} color="#0284c7" />
-              <span style={{ color: '#64748b', fontWeight: 500, fontSize: '13.5px' }}>
+              <span style={{ color: 'var(--dm-text-muted)', fontWeight: 500, fontSize: '13.5px' }}>
                 Phạm vi quản trị:
               </span>
-              <strong style={{ color: '#0f172a', fontWeight: 700, fontSize: '14px' }}>
+              <strong style={{ color: 'var(--dm-text-strong)', fontWeight: 700, fontSize: '14px' }}>
                 {daNangProvince?.name || 'Thành phố Đà Nẵng'}
               </strong>
             </div>
@@ -1561,41 +1511,14 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
               </button>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginLeft: '2px' }}>
-                <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 500 }}>
-                  Phường / Xã:
-                </span>
-                <SearchableSelect
-                  ariaLabel="Lọc theo Phường / Xã Đà Nẵng"
-                  searchPlaceholder="Tìm nhanh Phường / Xã hoặc mã..."
+                <DaNangAreaSelect
+                  wards={daNangWards}
+                  valueKey="name"
                   value={selectedAdminProvince}
                   onChange={(val) => {
                     setSelectedAdminProvince(val);
                     setShelterPage(1);
                   }}
-                  triggerStyle={{
-                    padding: '4px 10px',
-                    fontSize: '12px',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                    backgroundColor: '#ffffff',
-                    color: '#0f172a',
-                    fontWeight: 500,
-                    minWidth: '215px',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                  }}
-                  options={[
-                    {
-                      value: 'ALL',
-                      label: `-- Tất cả Phường / Xã Đà Nẵng (${daNangWards.length}) --`,
-                      keywords: 'tat ca toan thanh pho da nang',
-                    },
-                    ...daNangWards.map((a) => ({
-                      value: a.name,
-                      label: `${a.name}${a.code ? ` [${a.code}]` : ''}`,
-                      badgeText: a.code || undefined,
-                      keywords: `${a.name} ${a.code || ''}`,
-                    })),
-                  ]}
                 />
 
                 {selectedAdminProvince !== 'ALL' && (
@@ -1609,9 +1532,9 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                     style={{
                       padding: '5px 10px',
                       fontSize: '12px',
-                      color: '#0284c7',
-                      backgroundColor: '#f0f9ff',
-                      border: '1px solid #bae6fd',
+                      color: 'var(--dm-blue-text)',
+                      backgroundColor: 'var(--dm-blue-bg)',
+                      border: '1px solid var(--dm-blue-border)',
                       borderRadius: '5px',
                       cursor: 'pointer',
                       fontWeight: 600,
@@ -1673,7 +1596,7 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
             {/* Lọc theo Loại cơ sở */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 500, whiteSpace: 'nowrap' }}>Loại:</span>
+              <span style={{ fontSize: '12px', color: 'var(--dm-text-muted)', fontWeight: 500, whiteSpace: 'nowrap' }}>Loại:</span>
               <select
                 className="sos-clean-sort-select"
                 value={shelterTypeFilter}
@@ -1710,7 +1633,7 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                     setShelterSearchText('');
                     setShelterPage(1);
                   }}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: '#94a3b8' }}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: 'var(--dm-text-muted)' }}
                 >
                   <X size={14} />
                 </button>
@@ -1731,122 +1654,58 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
           }}
         >
           {/* THANH THAO TÁC HÀNG LOẠT (BULK ACTIONS BAR) */}
-          {selectedShelterIds.length > 0 && (
-            <div
-              style={{
-                padding: '10px 16px',
-                backgroundColor: '#f0fdf4',
-                borderBottom: '1px solid #bbf7d0',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '12px',
-                flexWrap: 'wrap',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <span style={{ fontWeight: 600, color: '#166534', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <CheckCircle2 size={16} color="#16a34a" />
-                  <span>Đã chọn <strong>{selectedShelterIds.length}</strong> cơ sở an toàn</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedShelterIds([])}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#64748b',
-                    fontSize: '12px',
-                    cursor: 'pointer',
-                    textDecoration: 'underline',
-                    padding: '2px 4px',
-                  }}
-                >
-                  Bỏ chọn
-                </button>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <button
-                  type="button"
-                  onClick={handleBulkHideShelters}
-                  disabled={isBulkShelterAction}
-                  className="sos-btn-flat warning"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    padding: '6px 12px',
-                    borderRadius: '6px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    cursor: isBulkShelterAction ? 'not-allowed' : 'pointer',
-                  }}
-                  title="Ẩn các cơ sở đã chọn (chuyển sang Tạm ngưng hoạt động)"
-                >
-                  <EyeOff size={13} />
-                  <span>Ẩn ({selectedShelterIds.length})</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleBulkActivateShelters}
-                  disabled={isBulkShelterAction}
-                  className="sos-btn-flat success"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    padding: '6px 12px',
-                    borderRadius: '6px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    cursor: isBulkShelterAction ? 'not-allowed' : 'pointer',
-                  }}
-                  title="Mở lại hoạt động đón tiếp cho các cơ sở đã chọn"
-                >
-                  <Eye size={13} />
-                  <span>Mở lại ({selectedShelterIds.length})</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleBulkDeleteShelters}
-                  disabled={isBulkShelterAction}
-                  className="sos-btn-flat danger"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    padding: '6px 12px',
-                    borderRadius: '6px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    cursor: isBulkShelterAction ? 'not-allowed' : 'pointer',
-                  }}
-                  title="Xóa vĩnh viễn các cơ sở đã chọn"
-                >
-                  <Trash2 size={13} />
-                  <span>Xóa ({selectedShelterIds.length})</span>
-                </button>
-              </div>
-            </div>
-          )}
+          <TableBulkActionBar
+            selectedCount={selectedShelterIds.length}
+            totalFilteredCount={sortedShelters.length}
+            unitLabel="điểm trú ẩn"
+            onSelectAllFiltered={() => setSelectedShelterIds(sortedShelters.map((s) => s._id))}
+            onClearSelection={() => setSelectedShelterIds([])}
+            onExportSelected={() => handleExportSheltersExcel(true)}
+            onCloseSelected={handleBulkHideShelters}
+            closeLabel="Đóng / Ẩn đã chọn"
+            closeConfirmTitle={`Đóng & tạm ngưng ${selectedShelterIds.length} điểm trú ẩn?`}
+            closeConfirmDesc="Các cơ sở an toàn đã chọn sẽ chuyển sang trạng thái Tạm ngưng hoạt động (INACTIVE)."
+            onDeleteSelected={handleBulkDeleteShelters}
+            deleteLabel="Xóa đã chọn"
+            extraActions={
+              <button
+                type="button"
+                onClick={handleBulkActivateShelters}
+                disabled={isBulkShelterAction}
+                className="sos-bulk-btn"
+                style={{
+                  background: 'var(--dm-blue-bg)',
+                  color: 'var(--dm-blue-text)',
+                  borderColor: 'var(--dm-blue-border)',
+                }}
+                title="Mở lại hoạt động đón tiếp cho các cơ sở đã chọn"
+              >
+                <Eye size={13} />
+                <span>Mở lại ({selectedShelterIds.length})</span>
+              </button>
+            }
+          />
 
           <div style={{ flex: 1, overflowY: 'auto', overflowX: 'auto', minHeight: 0 }}>
             <table className="sos-clean-table">
               <thead>
                 <tr>
-                  <th style={{ width: '36px', textAlign: 'center', padding: '7px 6px' }}>
-                    <input
-                      type="checkbox"
-                      style={{ width: '16px', height: '16px', cursor: 'pointer', verticalAlign: 'middle' }}
+                  <th className="sos-checkbox-col">
+                    <TableSelectAllCheckbox
                       checked={
                         paginatedShelters.length > 0 &&
                         paginatedShelters.every((sh) => selectedShelterIds.includes(sh._id))
                       }
-                      onChange={(e) => {
-                        if (e.target.checked) {
+                      indeterminate={
+                        paginatedShelters.some((sh) => selectedShelterIds.includes(sh._id)) &&
+                        !paginatedShelters.every((sh) => selectedShelterIds.includes(sh._id))
+                      }
+                      disabled={paginatedShelters.length === 0}
+                      onChange={() => {
+                        const allOnPage =
+                          paginatedShelters.length > 0 &&
+                          paginatedShelters.every((sh) => selectedShelterIds.includes(sh._id));
+                        if (!allOnPage) {
                           const pageIds = paginatedShelters.map((sh) => sh._id);
                           setSelectedShelterIds((prev) => Array.from(new Set([...prev, ...pageIds])));
                         } else {
@@ -1926,9 +1785,15 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {totalShelterItems === 0 ? (
+                {loading && shelters.length === 0 ? (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: 'center', padding: '36px 20px', color: '#64748b', fontSize: '13px' }}>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: '16px 20px' }}>
+                      <SyncLogoLoader size="md" message="Đang tải danh sách điểm trú ẩn..." />
+                    </td>
+                  </tr>
+                ) : totalShelterItems === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: '36px 20px', color: 'var(--dm-text-muted)', fontSize: '13px' }}>
                       <Shield size={32} color="#94a3b8" style={{ marginBottom: '8px' }} />
                       <div>Không có điểm trú ẩn an toàn nào trong danh mục này.</div>
                       <button
@@ -1938,9 +1803,9 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                           marginTop: '12px',
                           padding: '6px 14px',
                           fontSize: '12px',
-                          color: '#0284c7',
-                          background: '#f0f9ff',
-                          border: '1px solid #bae6fd',
+                          color: 'var(--dm-blue-text)',
+                          background: 'var(--dm-blue-bg)',
+                          border: '1px solid var(--dm-blue-border)',
                           borderRadius: '6px',
                           cursor: 'pointer',
                           fontWeight: 600,
@@ -1980,20 +1845,17 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                       >
                         {/* 0. Checkbox chọn từng mục */}
                         <td
-                          style={{ textAlign: 'center', width: '40px', padding: '10px 8px' }}
+                          className="sos-checkbox-col"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <input
-                            type="checkbox"
-                            style={{ width: '16px', height: '16px', cursor: 'pointer', verticalAlign: 'middle' }}
+                          <TableRowCheckbox
                             checked={selectedShelterIds.includes(sh._id)}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => {
-                              e.stopPropagation();
+                            onChange={() => {
                               setSelectedShelterIds((prev) =>
                                 prev.includes(sh._id) ? prev.filter((id) => id !== sh._id) : [...prev, sh._id]
                               );
                             }}
+                            ariaLabel={`Chọn điểm trú ẩn ${sh.name}`}
                           />
                         </td>
 
@@ -2005,8 +1867,8 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                                 width: 30,
                                 height: 30,
                                 borderRadius: '6px',
-                                backgroundColor: '#f0fdf4',
-                                border: '1px solid #bbf7d0',
+                                backgroundColor: 'var(--dm-green-bg)',
+                                border: '1px solid var(--dm-green-border)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
@@ -2018,30 +1880,23 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                             </div>
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <div
+                                className="ch-tbl-primary"
                                 onClick={() => setDetailShelter(sh)}
                                 title="Nhấn để xem chi tiết điểm trú ẩn"
-                                style={{
-                                  fontWeight: 700,
-                                  color: '#2563eb',
-                                  fontSize: '12.5px',
-                                  lineHeight: '1.3',
-                                  cursor: 'pointer',
-                                }}
+                                style={{ cursor: 'pointer' }}
                               >
                                 {sh.name}
                               </div>
                               <span
+                                className="ch-tbl-meta"
                                 style={{
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   gap: '4px',
-                                  fontSize: '11px',
-                                  fontWeight: 500,
-                                  color: '#64748b',
                                   marginTop: '2px',
                                 }}
                               >
-                                <ShelterTypeIcon type={sh.type} size={11} color="#64748b" />
+                                <ShelterTypeIcon type={sh.type} size={12} color="currentColor" />
                                 {typeLabel}
                               </span>
                             </div>
@@ -2051,11 +1906,8 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                         {/* 2. Địa phương quản lý */}
                         <td>
                           <span
-                            style={{
-                              fontSize: '12px',
-                              fontWeight: isLocal ? 600 : 500,
-                              color: isLocal ? '#0284c7' : '#475569',
-                            }}
+                            className="ch-tbl-body"
+                            style={{ fontWeight: isLocal ? 500 : 400 }}
                             title={`Địa bàn quản lý: ${districtName}`}
                           >
                             {districtName}
@@ -2065,26 +1917,26 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                         {/* 3. Sức chứa & Tỷ lệ lưu trú */}
                         <td>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
-                              <span style={{ color: '#0f172a', fontWeight: 600 }}>
-                                <strong>{occupancy.toLocaleString()}</strong> / {capacity.toLocaleString()} người
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', fontSize: '12.5px', fontVariantNumeric: 'tabular-nums' }}>
+                              <span style={{ color: 'var(--foreground)', fontWeight: 500 }}>
+                                {occupancy.toLocaleString()} / {capacity.toLocaleString()} người
                               </span>
                               <span
                                 style={{
-                                  fontSize: '11px',
-                                  fontWeight: 700,
-                                  color: isOverloaded ? '#991b1b' : percent >= 90 ? '#b91c1c' : percent >= 60 ? '#b45309' : '#0284c7',
+                                  fontSize: '12px',
+                                  fontWeight: 600,
+                                  color: isOverloaded || percent >= 90 ? 'var(--dm-red-text)' : percent >= 60 ? 'var(--dm-amber-text)' : 'var(--muted-foreground)',
                                   whiteSpace: 'nowrap',
                                 }}
                               >
-                                {percent}%{isOverloaded ? ' • Quá tải' : ''}
+                                {percent}%{isOverloaded ? ' · Quá tải' : ''}
                               </span>
                             </div>
                             <div
                               style={{
                                 width: '100%',
                                 height: 6,
-                                background: '#e2e8f0',
+                                background: 'var(--dm-surface-hover)',
                                 borderRadius: 3,
                                 overflow: 'hidden',
                               }}
@@ -2105,12 +1957,9 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                         {/* 4. Địa chỉ cụ thể */}
                         <td>
                           <div
+                            className="ch-tbl-body"
                             title={sh.address}
                             style={{
-                              fontSize: '12px',
-                              color: '#1e293b',
-                              fontWeight: 500,
-                              lineHeight: '1.35',
                               display: '-webkit-box',
                               WebkitLineClamp: 2,
                               WebkitBoxOrient: 'vertical',
@@ -2123,10 +1972,10 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
 
                         {/* 5. Thời gian cập nhật & Người phụ trách */}
                         <td>
-                          <div style={{ fontSize: '11.5px', color: '#0f172a', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                          <div className="ch-tbl-body" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                             {formatShelterTime(sh.createdAt)}
                           </div>
-                          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                          <div className="ch-tbl-meta" style={{ marginTop: '2px' }}>
                             {typeof sh.createdBy === 'object' ? (sh.createdBy?.fullName || 'Ban chỉ huy PCTT') : 'Ban chỉ huy PCTT'}
                           </div>
                         </td>
@@ -2135,7 +1984,7 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                         <td style={{ textAlign: 'center' }}>
                           <span
                             style={{
-                              fontSize: '12px',
+                              fontSize: '11.5px',
                               fontWeight: 600,
                               color: statusBadge.color,
                             }}
@@ -2158,7 +2007,7 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                 'Không có dữ liệu'
               ) : (
                 <>
-                  Hiển thị <strong style={{ color: '#0f172a' }}>{shelterStartIndex + 1}</strong> – <strong style={{ color: '#0f172a' }}>{Math.min(shelterStartIndex + SHELTER_PAGE_SIZE, totalShelterItems)}</strong> trên tổng số <strong style={{ color: '#0284c7' }}>{totalShelterItems}</strong> cơ sở an toàn
+                  Hiển thị <strong style={{ color: 'var(--dm-text-strong)' }}>{shelterStartIndex + 1}</strong> – <strong style={{ color: 'var(--dm-text-strong)' }}>{Math.min(shelterStartIndex + SHELTER_PAGE_SIZE, totalShelterItems)}</strong> trên tổng số <strong style={{ color: 'var(--dm-blue-text)' }}>{totalShelterItems}</strong> cơ sở an toàn
                 </>
               )}
             </div>
@@ -2203,7 +2052,7 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                   return pages.map((p, idx) => {
                     if (p === '...') {
                       return (
-                        <span key={`dots-sh-${idx}`} style={{ padding: '0 4px', color: '#94a3b8', fontSize: '13px' }}>
+                        <span key={`dots-sh-${idx}`} style={{ padding: '0 4px', color: 'var(--dm-text-muted)', fontSize: '13px' }}>
                           ...
                         </span>
                       );
@@ -2242,7 +2091,7 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
 
                 {/* Ô NHẬP SỐ TRANG TRỰC TIẾP */}
                 <div className="sos-pagination-jump">
-                  <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 500, whiteSpace: 'nowrap' }}>Đến trang:</span>
+                  <span style={{ fontSize: '12px', color: 'var(--dm-text-muted)', fontWeight: 500, whiteSpace: 'nowrap' }}>Đến trang:</span>
                   <input
                     type="number"
                     min={1}
@@ -2287,353 +2136,120 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
         </div>
 
         {/* ============================================================ */}
-        {/* DRAWER CHI TIẾT ĐIỂM TRÚ ẨN (MỞ TỪ BÊN PHẢI MÀN HÌNH) */}
+        {/* DRAWER CHI TIẾT & CHỈNH SỬA ĐIỂM TRÚ ẨN (CHRONICLE DETAIL SHEET) */}
         {/* ============================================================ */}
-        {detailShelter && (
-          <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              backgroundColor: 'rgba(15, 23, 42, 0.5)',
-              backdropFilter: 'blur(3px)',
-              display: 'flex',
-              alignItems: 'stretch',
-              justifyContent: 'flex-end',
-              zIndex: 9999,
-              padding: 0,
-            }}
-            onClick={() => setDetailShelter(null)}
-          >
-            <div
-              style={{
-                background: '#ffffff',
-                borderRadius: 0,
-                width: '680px',
-                maxWidth: '94vw',
-                height: '100vh',
-                maxHeight: '100vh',
-                display: 'flex',
-                flexDirection: 'column',
-                boxShadow: '-12px 0 32px rgba(15, 23, 42, 0.18)',
-                borderLeft: '1px solid #cbd5e1',
-                overflow: 'hidden',
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Header Modal */}
-              <div
-                style={{
-                  padding: '14px 20px',
-                  borderBottom: '1px solid #e2e8f0',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  background: '#f8fafc',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <div
-                    style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: '6px',
-                      backgroundColor: '#f0fdf4',
-                      border: '1px solid #bbf7d0',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <ShelterTypeIcon type={detailShelter.type} size={18} color="#16a34a" />
+        {(() => {
+          const isEditingShelter = Boolean(
+            editingShelter && detailShelter && editingShelter._id === detailShelter._id
+          );
+          const origShelterAreaId = (() => {
+            if (!editingShelter) return '';
+            const raw =
+              typeof editingShelter.areaId === 'object' && editingShelter.areaId !== null
+                ? editingShelter.areaId._id || (editingShelter.areaId as any).id
+                : editingShelter.areaId || '';
+            const canon = raw ? canonicalAreaIdMap.get(String(raw)) || String(raw) : '';
+            return (
+              canon ||
+              (resolvedAccountArea?._id as string) ||
+              accountAreaId ||
+              (areas[0]?._id as string) ||
+              ''
+            );
+          })();
+          const origCoords = editingShelter?.location?.coordinates;
+          const origLng = Array.isArray(origCoords) && origCoords.length === 2 ? origCoords[0] : 108.217;
+          const origLat = Array.isArray(origCoords) && origCoords.length === 2 ? origCoords[1] : 16.057;
+          const isEditShelterDirty = Boolean(
+            isEditingShelter &&
+              editingShelter &&
+              (editShelterName !== (editingShelter.name || '') ||
+                editShelterType !== (editingShelter.type || 'EVACUATION_CENTER') ||
+                editShelterAreaId !== origShelterAreaId ||
+                editShelterAddress !== (editingShelter.address || '') ||
+                Number(editShelterCapacity) !== Number(editingShelter.capacity ?? 200) ||
+                Number(editShelterOccupancy) !== Number(editingShelter.currentOccupancy ?? 0) ||
+                editShelterStatus !== (editingShelter.status || 'ACTIVE') ||
+                Math.abs(Number(editShelterLat) - Number(origLat)) > 1e-5 ||
+                Math.abs(Number(editShelterLng) - Number(origLng)) > 1e-5 ||
+                editShelterNotes.trim().length > 0 ||
+                editPendingImages.length > 0 ||
+                JSON.stringify(editExistingImages) !==
+                  JSON.stringify(Array.isArray(editingShelter.images) ? editingShelter.images : []))
+          );
+
+          return (
+        <DetailSheet
+          open={Boolean(detailShelter)}
+          onOpenChange={(open) => {
+            if (!open && !selectedShelterPhoto && !submittingEditShelter) {
+              closeEditShelterModal();
+              setDetailShelter(null);
+            }
+          }}
+          size={isEditingShelter ? '2xl' : 'xl'}
+          icon={
+            detailShelter ? (
+              <ShelterTypeIcon type={detailShelter.type} size={18} color="currentColor" />
+            ) : undefined
+          }
+          title={
+            isEditingShelter
+              ? `Chỉnh sửa: ${detailShelter?.name || ''}`
+              : detailShelter?.name || ''
+          }
+          description={
+            detailShelter
+              ? isEditingShelter
+                ? 'Cập nhật chuẩn hóa thông tin cơ sở, sức chứa và vị trí địa lý trên bản đồ tác chiến.'
+                : `Mã: ${detailShelter._id} • Cập nhật: ${formatShelterTime(detailShelter.createdAt)}`
+              : undefined
+          }
+          saveBar={
+            isEditingShelter && editingShelter
+              ? {
+                  dirty: isEditShelterDirty,
+                  saving: submittingEditShelter,
+                  onSave: handleSubmitEditShelter,
+                  onDiscard: () => handleOpenEditShelterModal(editingShelter),
+                  saveLabel: 'Lưu điểm trú ẩn',
+                }
+              : undefined
+          }
+          footer={
+            detailShelter && (
+              isEditingShelter ? (
+                <>
+                  <span style={{ fontSize: 12, color: 'var(--dm-text-muted)', fontWeight: 500 }}>
+                    Thay đổi thông tin bên trên để hiện thanh lưu thay đổi
+                  </span>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="sos-btn-flat"
+                      disabled={submittingEditShelter}
+                      onClick={closeEditShelterModal}
+                    >
+                      Quay lại xem chi tiết
+                    </button>
+                    <button
+                      type="button"
+                      className="sos-btn-flat"
+                      disabled={submittingEditShelter}
+                      onClick={() => {
+                        closeEditShelterModal();
+                        setDetailShelter(null);
+                      }}
+                    >
+                      Đóng
+                    </button>
                   </div>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                      {detailShelter.name}
-                    </h3>
-                    <div style={{ fontSize: '12px', color: '#64748b', marginTop: '1px' }}>
-                      Mã: {detailShelter._id} • Cập nhật: {formatShelterTime(detailShelter.createdAt)}
-                    </div>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setDetailShelter(null)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#64748b',
-                    cursor: 'pointer',
-                    padding: '4px',
-                  }}
-                  title="Đóng"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              {/* Body: 2 Columns */}
-              <div
-                style={{
-                  padding: '20px',
-                  overflowY: 'auto',
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
-                  gap: '20px',
-                }}
-              >
-                {/* Cột 1: Thông tin năng lực & Quản lý */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', marginBottom: '8px' }}>
-                      Phân loại &amp; Địa phương
-                    </div>
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '4px 10px',
-                          borderRadius: '6px',
-                          background: '#ffffff',
-                          color: '#0f172a',
-                          fontWeight: 600,
-                          fontSize: '12.5px',
-                          border: '1px solid #cbd5e1',
-                        }}
-                      >
-                        <ShelterTypeIcon type={detailShelter.type} size={15} color="#16a34a" />
-                        {getShelterTypeLabel(detailShelter.type)}
-                      </span>
-
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          padding: '4px 10px',
-                          borderRadius: '6px',
-                          background: '#f8fafc',
-                          color: '#0f172a',
-                          fontWeight: 600,
-                          fontSize: '12px',
-                          border: '1px solid #cbd5e1',
-                        }}
-                      >
-                        <MapPin size={13} color="#2563eb" />
-                        {getShelterDistrictName(detailShelter)}
-                      </span>
-
-                      {(() => {
-                        const st = getShelterStatusBadge(detailShelter.status, detailShelter.currentOccupancy, detailShelter.capacity);
-                        return (
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              padding: '4px 10px',
-                              borderRadius: '6px',
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              background: st.bg,
-                              color: st.color,
-                              border: `1px solid ${st.border}`,
-                            }}
-                          >
-                            <span style={{ width: 6, height: 6, borderRadius: '50%', background: st.dot }} />
-                            {st.label}
-                          </span>
-                        );
-                      })()}
-                    </div>
-                  </div>
-
-                  {/* Thống kê năng lực tiếp nhận */}
-                  {(() => {
-                    const {
-                      capacity: cap,
-                      occupancy: occ,
-                      percent: pct,
-                      barPercent,
-                      isOverloaded,
-                      remaining,
-                      overloadCount,
-                    } = getShelterOccupancyMetrics(detailShelter.currentOccupancy, detailShelter.capacity);
-                    return (
-                      <div style={{ background: '#ffffff', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                        <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', marginBottom: '8px' }}>
-                          Năng lực tiếp nhận &amp; Lưu trú an toàn
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', marginBottom: '12px' }}>
-                          <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '6px', border: '1px solid #e2e8f0', textAlign: 'center' }}>
-                            <div style={{ fontSize: '11px', color: '#64748b' }}>Sức chứa tối đa</div>
-                            <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
-                              {cap.toLocaleString()}
-                            </div>
-                          </div>
-                          <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '6px', border: '1px solid #e2e8f0', textAlign: 'center' }}>
-                            <div style={{ fontSize: '11px', color: '#64748b' }}>Đang lưu trú</div>
-                            <div style={{ fontSize: '16px', fontWeight: 700, color: isOverloaded ? '#b91c1c' : '#b45309', marginTop: '2px' }}>
-                              {occ.toLocaleString()}
-                            </div>
-                          </div>
-                          <div style={{ background: isOverloaded ? '#fef2f2' : '#f8fafc', padding: '10px', borderRadius: '6px', border: `1px solid ${isOverloaded ? '#fecaca' : '#e2e8f0'}`, textAlign: 'center' }}>
-                            <div style={{ fontSize: '11px', color: isOverloaded ? '#b91c1c' : '#64748b' }}>
-                              {isOverloaded ? 'Vượt sức chứa' : 'Chỗ còn trống'}
-                            </div>
-                            <div style={{ fontSize: '16px', fontWeight: 700, color: isOverloaded ? '#b91c1c' : '#0284c7', marginTop: '2px' }}>
-                              {isOverloaded ? `+${overloadCount.toLocaleString()}` : remaining.toLocaleString()}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Thanh tỷ lệ % */}
-                        <div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' }}>
-                            <span style={{ color: '#64748b' }}>Tỷ lệ tiếp nhận:</span>
-                            <strong style={{ color: isOverloaded ? '#991b1b' : pct >= 90 ? '#b91c1c' : pct >= 60 ? '#b45309' : '#0284c7' }}>
-                              {pct}%{isOverloaded ? ' (Quá tải)' : ''}
-                            </strong>
-                          </div>
-                          <div style={{ width: '100%', height: 8, background: '#e2e8f0', borderRadius: 4, overflow: 'hidden' }}>
-                            <div
-                              style={{
-                                width: `${barPercent}%`,
-                                height: '100%',
-                                background: pct >= 90 ? '#ef4444' : pct >= 60 ? '#f59e0b' : '#22c55e',
-                                borderRadius: 4,
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()}
-
-                  <div style={{ background: '#ffffff', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', marginBottom: '4px' }}>
-                      Địa chỉ cụ thể
-                    </div>
-                    <div style={{ fontSize: '13px', fontWeight: 500, color: '#0f172a', lineHeight: '1.4' }}>
-                      {detailShelter.address}
-                    </div>
-
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', marginTop: '12px', marginBottom: '4px' }}>
-                      Đơn vị quản lý cơ sở
-                    </div>
-                    <div style={{ fontSize: '13px', color: '#334155', lineHeight: '1.5' }}>
-                      {typeof detailShelter.createdBy === 'object' ? (detailShelter.createdBy?.fullName || 'Ban chỉ huy PCTT địa phương') : 'Ban chỉ huy PCTT địa phương'}
-                    </div>
-                  </div>
-
-                  {detailShelter.images && detailShelter.images.length > 0 && (
-                    <div style={{ background: '#ffffff', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', marginBottom: '8px' }}>
-                        Hình ảnh địa điểm ({detailShelter.images.length})
-                      </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(75px, 1fr))', gap: '8px' }}>
-                        {detailShelter.images.map((imgUrl, i) => (
-                          <div
-                            key={`${imgUrl}-${i}`}
-                            onClick={() =>
-                              setSelectedShelterPhoto({
-                                images: detailShelter.images || [],
-                                activeIndex: i,
-                                title: detailShelter.name,
-                              })
-                            }
-                            style={{
-                              height: '76px',
-                              borderRadius: '6px',
-                              overflow: 'hidden',
-                              cursor: 'pointer',
-                              border: '1px solid #cbd5e1',
-                            }}
-                            title="Bấm để xem ảnh phóng to"
-                          >
-                            <img src={imgUrl} alt={`Ảnh địa điểm ${i + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Cột 2: Bản đồ nhỏ hiển thị vị trí */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  <div style={{ background: '#ffffff', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', height: '100%' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-                      <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#0f172a' }}>
-                        Vị trí trên bản đồ
-                      </span>
-                      {detailShelter.location?.coordinates && (
-                        <span style={{ fontSize: '11px', color: '#64748b' }}>
-                          [{detailShelter.location.coordinates[1].toFixed(5)}, {detailShelter.location.coordinates[0].toFixed(5)}]
-                        </span>
-                      )}
-                    </div>
-
-                    <div style={{ flex: 1, minHeight: '280px' }}>
-                      {detailShelter.location?.coordinates ? (
-                        <ShelterMiniMap
-                          lat={detailShelter.location.coordinates[1]}
-                          lng={detailShelter.location.coordinates[0]}
-                          name={detailShelter.name}
-                          type={detailShelter.type}
-                        />
-                      ) : (
-                        <div style={{ height: '280px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f8fafc', color: '#94a3b8' }}>
-                          Chưa có dữ liệu tọa độ
-                        </div>
-                      )}
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
-                      {detailShelter.location?.coordinates && (
-                        <a
-                          href={`https://www.google.com/maps?q=${detailShelter.location.coordinates[1]},${detailShelter.location.coordinates[0]}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="sos-btn-flat"
-                          style={{ flex: 1, justifyContent: 'center' }}
-                        >
-                          <ExternalLink size={13} />
-                          <span>Google Maps</span>
-                        </a>
-                      )}
-                      <button
-                        type="button"
-                        className="sos-btn-flat primary"
-                        style={{ flex: 1, justifyContent: 'center' }}
-                        onClick={() => {
-                          setDetailShelter(null);
-                          onOpenMap();
-                        }}
-                      >
-                        <MapPin size={13} />
-                        <span>Bản đồ Tác chiến</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Footer Modal */}
-              <div
-                style={{
-                  padding: '12px 20px',
-                  borderTop: '1px solid #e2e8f0',
-                  background: '#f8fafc',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                }}
-              >
+                </>
+              ) : (
+              <>
                 {isShelterInOfficerJurisdiction(detailShelter) ? (
                   detailShelter.status === 'INACTIVE' ? (
-                    <div style={{ display: 'flex', gap: '8px' }}>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                       <button
                         type="button"
                         className="sos-btn-flat danger"
@@ -2669,7 +2285,7 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                   <div />
                 )}
 
-                <div style={{ display: 'flex', gap: '8px' }}>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   {isShelterInOfficerJurisdiction(detailShelter) && (
                     <button
                       type="button"
@@ -2690,559 +2306,30 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                     Đóng
                   </button>
                 </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ============================================================ */}
-        {/* MODAL TẠO ĐIỂM TRÚ ẨN MỚI (DÀNH CHO ADMIN & CÁN BỘ ĐỊA PHƯƠNG) */}
-        {/* ============================================================ */}
-        {isCreateShelterOpen && (
-          <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              backgroundColor: 'rgba(15, 23, 42, 0.7)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 1100,
-              padding: '16px',
-            }}
-            onClick={closeCreateShelterModal}
-          >
-            <div
-              style={{
-                backgroundColor: '#ffffff',
-                borderRadius: '12px',
-                width: '100%',
-                maxWidth: '960px',
-                maxHeight: '92vh',
-                display: 'flex',
-                flexDirection: 'column',
-                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-                border: '1px solid #cbd5e1',
-                overflow: 'hidden',
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Header Modal */}
-              <div
-                style={{
-                  padding: '14px 20px',
-                  borderBottom: '1px solid #e2e8f0',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  background: '#f8fafc',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <div
-                    style={{
-                      width: '36px',
-                      height: '36px',
-                      borderRadius: '8px',
-                      backgroundColor: '#e0f2fe',
-                      color: '#0284c7',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <PlusCircle size={20} />
-                  </div>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: '#0f172a' }}>
-                      Khởi Tạo Điểm Trú Ẩn / Trạm An Toàn Mới
-                    </h3>
-                    <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#64748b' }}>
-                      {isAdmin
-                        ? 'Quản trị viên thiết lập cơ sở sơ tán và chọn khu vực hành chính trên toàn hệ thống.'
-                        : `Cán bộ địa phương ${accountAreaDisplayName} thiết lập cơ sở sơ tán và công bố phục vụ ứng cứu thiên tai.`}
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={closeCreateShelterModal}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: '#64748b',
-                    padding: '4px',
-                  }}
-                  title="Đóng"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              {/* Body Form 2 Cột */}
-              <div
-                style={{
-                  padding: '18px 20px',
-                  overflowY: 'auto',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '16px',
-                }}
-              >
-                {/* Thông báo lỗi tổng quát */}
-                {createShelterErrors.general && (
-                  <div
-                    style={{
-                      background: '#fef2f2',
-                      border: '1px solid #fecaca',
-                      borderRadius: '8px',
-                      padding: '10px 14px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      color: '#b91c1c',
-                      fontSize: '12.5px',
-                      fontWeight: 500,
-                    }}
-                  >
-                    <AlertTriangle size={16} style={{ color: '#dc2626', flexShrink: 0 }} />
-                    <span>{createShelterErrors.general}</span>
-                  </div>
-                )}
-
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
-                    gap: '18px',
-                  }}
-                >
-                  {/* CỘT TRÁI: TÊN CƠ SỞ, CHỌN LOẠI CƠ SỞ (CARDS GRID), ĐỊA BÀN, SỨC CHỨA, ĐỊA CHỈ */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    {/* 1. Tên cơ sở */}
-                    <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
-                        Tên điểm trú ẩn / cơ sở an toàn <span style={{ color: '#dc2626' }}>*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={createShelterName}
-                        onChange={(e) => {
-                          setCreateShelterName(e.target.value);
-                          if (createShelterErrors.name) {
-                            setCreateShelterErrors((prev) => ({ ...prev, name: undefined, general: undefined }));
-                          }
-                        }}
-                        placeholder="Ví dụ: Trường Tiểu học Lê Quý Đôn - Điểm Sơ Tán Bão Lũ"
-                        style={{
-                          width: '100%',
-                          padding: '8px 12px',
-                          borderRadius: '6px',
-                          border: createShelterErrors.name ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
-                          background: createShelterErrors.name ? '#fff5f5' : '#ffffff',
-                          fontSize: '13px',
-                          color: '#0f172a',
-                          boxSizing: 'border-box',
-                          outline: 'none',
-                        }}
-                      />
-                      {createShelterErrors.name && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: '#dc2626', fontSize: '11.5px', fontWeight: 500 }}>
-                          <AlertTriangle size={12} style={{ flexShrink: 0 }} />
-                          <span>{createShelterErrors.name}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* 2. CHỌN LOẠI CƠ SỞ (DROPDOWN) */}
-                    <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '6px' }}>
-                        Phân loại cơ sở an toàn <span style={{ color: '#dc2626' }}>*</span>
-                      </label>
-                      <select
-                        value={createShelterType}
-                        onChange={(e) => setCreateShelterType(e.target.value as any)}
-                        style={{
-                          width: '100%',
-                          padding: '8px 10px',
-                          borderRadius: '6px',
-                          border: '1px solid #cbd5e1',
-                          fontSize: '12.5px',
-                          color: '#0f172a',
-                          background: '#ffffff',
-                          boxSizing: 'border-box',
-                        }}
-                      >
-                        {SHELTER_TYPE_CARDS.map((item) => (
-                          <option key={`create-type-${item.key}`} value={item.key}>
-                            {item.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {/* 3. Khu vực hành chính & Trạng thái ban đầu */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                      <div>
-                        <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
-                          Khu vực quản lý
-                        </label>
-                        {isAdmin ? (
-                          <div>
-                            <div style={{ fontSize: '11px', fontWeight: 600, color: '#475569', marginBottom: '3px' }}>
-                              Phường / Xã ({daNangProvince?.name || 'Thành phố Đà Nẵng'})
-                            </div>
-                            <SearchableSelect
-                              ariaLabel="Chọn Phường / Xã quản lý điểm trú ẩn"
-                              searchPlaceholder="Tìm nhanh Phường / Xã..."
-                              value={createShelterAreaId || daNangProvinceId}
-                              onChange={(val) => {
-                                setCreateShelterAreaId(val);
-                                const found = areas.find((a) => String(a._id) === val);
-                                if (found && (!createShelterAddress || areas.some((a) => a.name === createShelterAddress))) {
-                                  setCreateShelterAddress(found.name);
-                                }
-                              }}
-                              triggerStyle={{
-                                width: '100%',
-                                padding: '8px 10px',
-                                borderRadius: '6px',
-                                border: '1px solid #cbd5e1',
-                                fontSize: '12.5px',
-                                color: '#0f172a',
-                                background: '#ffffff',
-                              }}
-                              options={[
-                                {
-                                  value: daNangProvinceId,
-                                  label: `Toàn ${daNangProvince?.name || 'Thành phố Đà Nẵng'} (${daNangWards.length} Phường/Xã)`,
-                                  keywords: 'tat ca toan thanh pho da nang',
-                                },
-                                ...daNangWards.map((w) => ({
-                                  value: w._id,
-                                  label: w.name,
-                                  badgeText: w.code || undefined,
-                                  keywords: `${w.name} ${w.code || ''}`,
-                                })),
-                              ]}
-                            />
-                          </div>
-                        ) : (
-                          <div
-                            style={{
-                              width: '100%',
-                              padding: '8px 12px',
-                              borderRadius: '6px',
-                              border: '1px solid #cbd5e1',
-                              background: '#f8fafc',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '8px',
-                              boxSizing: 'border-box',
-                              minHeight: '36px',
-                            }}
-                          >
-                            <MapPin size={15} color="#0284c7" style={{ flexShrink: 0 }} />
-                            <span style={{ fontSize: '13px', fontWeight: 600, color: '#0f172a' }}>
-                              {accountAreaDisplayName}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      <div>
-                        <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
-                          Trạng thái ban đầu
-                        </label>
-                        <select
-                          value={createShelterStatus}
-                          onChange={(e) => setCreateShelterStatus(e.target.value as any)}
-                          style={{
-                            width: '100%',
-                            padding: '8px 10px',
-                            borderRadius: '6px',
-                            border: '1px solid #cbd5e1',
-                            fontSize: '12.5px',
-                            color: '#0f172a',
-                            background: '#ffffff',
-                            boxSizing: 'border-box',
-                          }}
-                        >
-                          <option value="ACTIVE">Sẵn sàng đón tiếp (ACTIVE)</option>
-                          <option value="MAINTENANCE">Bảo trì / Sửa chữa</option>
-                          <option value="FULL">Đã đầy công suất (FULL)</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    {/* Sức chứa tối đa & Đang lưu trú ban đầu */}
-                    {renderCapacityOccupancyFields({
-                      capacity: createShelterCapacity,
-                      onCapacityChange: (nextVal) => {
-                        setCreateShelterCapacity(nextVal);
-                        if (createShelterErrors.capacity || createShelterErrors.occupancy || createShelterErrors.general) {
-                          setCreateShelterErrors((prev) => ({
-                            ...prev,
-                            capacity: undefined,
-                            occupancy: undefined,
-                            general: undefined,
-                          }));
-                        }
-                      },
-                      occupancy: createShelterOccupancy,
-                      onOccupancyChange: (nextVal) => {
-                        setCreateShelterOccupancy(nextVal);
-                        if (createShelterErrors.occupancy || createShelterErrors.general) {
-                          setCreateShelterErrors((prev) => ({ ...prev, occupancy: undefined, general: undefined }));
-                        }
-                      },
-                      occupancyLabel: 'Đang lưu trú ban đầu',
-                      occupancyPlaceholder: 'VD: 0',
-                      errors: createShelterErrors,
-                    })}
-
-                    {/* 4. Địa chỉ cụ thể */}
-                    <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
-                        Địa chỉ cụ thể cơ sở <span style={{ color: '#dc2626' }}>*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={createShelterAddress}
-                        onChange={(e) => {
-                          setCreateShelterAddress(e.target.value);
-                          if (createShelterErrors.address) {
-                            setCreateShelterErrors((prev) => ({ ...prev, address: undefined, general: undefined }));
-                          }
-                        }}
-                        placeholder="Số nhà, tên đường, phường/xã..."
-                        style={{
-                          width: '100%',
-                          padding: '8px 12px',
-                          borderRadius: '6px',
-                          border: createShelterErrors.address ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
-                          background: createShelterErrors.address ? '#fff5f5' : '#ffffff',
-                          fontSize: '13px',
-                          color: '#0f172a',
-                          boxSizing: 'border-box',
-                          outline: 'none',
-                        }}
-                      />
-                      {createShelterErrors.address && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: '#dc2626', fontSize: '11.5px', fontWeight: 500 }}>
-                          <AlertTriangle size={12} style={{ flexShrink: 0 }} />
-                          <span>{createShelterErrors.address}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    <MultiImageUploader
-                      inputId="create-shelter-images"
-                      label="Hình ảnh địa điểm"
-                      pendingImages={createPendingImages}
-                      onAddFiles={(files) =>
-                        appendPendingImageFiles(files, setCreatePendingImages, notifyInvalidImageFile)
-                      }
-                      onRemovePending={(id) => removePendingImageItem(id, setCreatePendingImages)}
-                      onPreviewImage={(_url, images, index) =>
-                        setSelectedShelterPhoto({ images, activeIndex: index, title: createShelterName || 'Hình ảnh địa điểm' })
-                      }
-                      disabled={submittingCreateShelter}
-                    />
-                  </div>
-
-                  {/* CỘT PHẢI: TÌM KIẾM ĐỊA ĐIỂM, TỌA ĐỘ & BẢN ĐỒ */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    <LocationSearchMapPicker
-                      lat={createShelterLat}
-                      lng={createShelterLng}
-                      markerHtml={getShelterMarkerHtml(createShelterType)}
-                      selectedAreaName={daNangProvince?.name || 'Thành phố Đà Nẵng'}
-                      accentColor="#0284c7"
-                      mapHeight={250}
-                      error={createShelterErrors.coordinates}
-                      onLocationSelected={(newLat, newLng, detectedAddress) => {
-                        setCreateShelterLat(Number(newLat.toFixed(5)));
-                        setCreateShelterLng(Number(newLng.toFixed(5)));
-                        if (createShelterErrors.coordinates) {
-                          setCreateShelterErrors((prev) => ({ ...prev, coordinates: undefined, general: undefined }));
-                        }
-                        if (detectedAddress && isPlaceholderShelterAddress(createShelterAddress)) {
-                          setCreateShelterAddress(detectedAddress);
-                          setCreateShelterErrors((prev) => ({ ...prev, address: undefined, general: undefined }));
-                        }
-                      }}
-                    />
-
-                    {/* Ghi chú cơ sở vật chất / Hướng dẫn */}
-                    <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
-                        Ghi chú trang thiết bị &amp; Hướng dẫn tiếp cận
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={createShelterNotes}
-                        onChange={(e) => setCreateShelterNotes(e.target.value)}
-                        placeholder="Ví dụ: Có máy phát điện dự phòng, 2 bồn chứa nước sạch, phụ trách bởi Đ/c Minh..."
-                        style={{
-                          width: '100%',
-                          padding: '7px 10px',
-                          borderRadius: '6px',
-                          border: '1px solid #cbd5e1',
-                          fontSize: '12.5px',
-                          color: '#0f172a',
-                          background: '#ffffff',
-                          boxSizing: 'border-box',
-                          resize: 'vertical',
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Footer Modal Actions */}
-              <div
-                style={{
-                  padding: '12px 20px',
-                  borderTop: '1px solid #e2e8f0',
-                  background: '#f8fafc',
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <button
-                  type="button"
-                  className="sos-btn-flat"
-                  disabled={submittingCreateShelter}
-                  onClick={closeCreateShelterModal}
-                >
-                  Hủy bỏ
-                </button>
-
-                <button
-                  type="button"
-                  className="sos-btn-flat primary"
-                  disabled={submittingCreateShelter}
-                  onClick={handleSubmitCreateShelter}
-                  style={{
-                    padding: '7px 18px',
-                    backgroundColor: '#0284c7',
-                    color: '#ffffff',
-                    borderColor: '#0284c7',
-                  }}
-                >
-                  {submittingCreateShelter ? (
-                    <Loader2 size={14} className="animate-spin" />
-                  ) : (
-                    <CheckCircle2 size={14} />
-                  )}
-                  <span>Xác nhận tạo điểm trú ẩn</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ============================================================ */}
-        {/* MODAL CHỈNH SỬA ĐIỂM TRÚ ẨN (2 CỘT TƯƠNG ĐỒNG VỚI HAZARD) */}
-        {/* ============================================================ */}
-        {editingShelter && (
-          <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              backgroundColor: 'rgba(15, 23, 42, 0.7)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 1100,
-              padding: '16px',
-            }}
-            onClick={() => !submittingEditShelter && closeEditShelterModal()}
-          >
-            <div
-              style={{
-                backgroundColor: '#ffffff',
-                borderRadius: '12px',
-                width: '100%',
-                maxWidth: '960px',
-                maxHeight: '92vh',
-                display: 'flex',
-                flexDirection: 'column',
-                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-                border: '1px solid #cbd5e1',
-                overflow: 'hidden',
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Header Modal */}
-              <div
-                style={{
-                  padding: '14px 20px',
-                  borderBottom: '1px solid #e2e8f0',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  background: '#f8fafc',
-                }}
-              >
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#0f172a' }}>
-                    Chỉnh Sửa &amp; Cập Nhật Thông Tin Điểm Trú Ẩn
-                  </h3>
-                  <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#64748b' }}>
-                    Cập nhật chuẩn hóa thông tin cơ sở, sức chứa và vị trí địa lý trên bản đồ tác chiến.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => !submittingEditShelter && closeEditShelterModal()}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: '#64748b',
-                    padding: '4px',
-                  }}
-                  title="Đóng"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              {/* Body Form 2 Cột */}
-              <div
-                style={{
-                  padding: '18px 20px',
-                  overflowY: 'auto',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '16px',
-                }}
-              >
-                {/* Thông báo lỗi nếu có */}
+              </>
+              )
+            )
+          }
+        >
+          {detailShelter && (
+            isEditingShelter ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 {editShelterErrors.general && (
                   <div
                     style={{
-                      background: '#fef2f2',
-                      border: '1px solid #fecaca',
+                      background: 'var(--dm-red-bg)',
+                      border: '1px solid var(--dm-red-border)',
                       borderRadius: '8px',
                       padding: '10px 14px',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '8px',
-                      color: '#b91c1c',
+                      color: 'var(--dm-red-text)',
                       fontSize: '12.5px',
                       fontWeight: 500,
                     }}
                   >
-                    <AlertTriangle size={16} style={{ color: '#dc2626', flexShrink: 0 }} />
+                    <AlertTriangle size={16} style={{ color: 'var(--dm-red-text)', flexShrink: 0 }} />
                     <span>{editShelterErrors.general}</span>
                   </div>
                 )}
@@ -3250,16 +2337,15 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
                     gap: '18px',
                   }}
                 >
                   {/* CỘT TRÁI */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    {/* Tên cơ sở */}
                     <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
-                        Tên điểm trú ẩn chuẩn hóa <span style={{ color: '#dc2626' }}>*</span>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
+                        Tên điểm trú ẩn chuẩn hóa <span style={{ color: 'var(--dm-red-text)' }}>*</span>
                       </label>
                       <input
                         type="text"
@@ -3274,26 +2360,25 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                           width: '100%',
                           padding: '8px 12px',
                           borderRadius: '6px',
-                          border: editShelterErrors.name ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
-                          background: editShelterErrors.name ? '#fff5f5' : '#ffffff',
+                          border: editShelterErrors.name ? '1.5px solid #dc2626' : '1px solid var(--dm-border-strong)',
+                          background: editShelterErrors.name ? '#fff5f5' : 'var(--dm-surface)',
                           fontSize: '13px',
-                          color: '#0f172a',
+                          color: 'var(--dm-text-strong)',
                           boxSizing: 'border-box',
                           outline: 'none',
                         }}
                       />
                       {editShelterErrors.name && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: '#dc2626', fontSize: '11.5px', fontWeight: 500 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: 'var(--dm-red-text)', fontSize: '11.5px', fontWeight: 500 }}>
                           <AlertTriangle size={12} style={{ flexShrink: 0 }} />
                           <span>{editShelterErrors.name}</span>
                         </div>
                       )}
                     </div>
 
-                    {/* Phân loại cơ sở */}
                     <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '6px' }}>
-                        Phân loại cơ sở an toàn <span style={{ color: '#dc2626' }}>*</span>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '6px' }}>
+                        Phân loại cơ sở an toàn <span style={{ color: 'var(--dm-red-text)' }}>*</span>
                       </label>
                       <select
                         value={editShelterType}
@@ -3302,10 +2387,10 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                           width: '100%',
                           padding: '8px 10px',
                           borderRadius: '6px',
-                          border: '1px solid #cbd5e1',
+                          border: '1px solid var(--dm-border-strong)',
                           fontSize: '12.5px',
-                          color: '#0f172a',
-                          background: '#ffffff',
+                          color: 'var(--dm-text-strong)',
+                          background: 'var(--dm-surface)',
                           boxSizing: 'border-box',
                         }}
                       >
@@ -3317,10 +2402,9 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                       </select>
                     </div>
 
-                    {/* Khu vực & Trạng thái */}
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                       <div>
-                        <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
+                        <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
                           Khu vực quản lý
                         </label>
                         {isAdmin ? (
@@ -3350,10 +2434,10 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                                   width: '100%',
                                   padding: '8px 10px',
                                   borderRadius: '6px',
-                                  border: '1px solid #cbd5e1',
+                                  border: '1px solid var(--dm-border-strong)',
                                   fontSize: '12.5px',
-                                  color: '#0f172a',
-                                  background: '#ffffff',
+                                  color: 'var(--dm-text-strong)',
+                                  background: 'var(--dm-surface)',
                                 }}
                                 options={[
                                   daNangProvinceId
@@ -3391,8 +2475,8 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                               width: '100%',
                               padding: '8px 12px',
                               borderRadius: '6px',
-                              border: '1px solid #cbd5e1',
-                              background: '#f8fafc',
+                              border: '1px solid var(--dm-border-strong)',
+                              background: 'var(--dm-surface-subtle)',
                               display: 'flex',
                               alignItems: 'center',
                               gap: '8px',
@@ -3401,7 +2485,7 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                             }}
                           >
                             <MapPin size={15} color="#0284c7" style={{ flexShrink: 0 }} />
-                            <span style={{ fontSize: '13px', fontWeight: 600, color: '#0f172a' }}>
+                            <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)' }}>
                               {accountAreaDisplayName}
                             </span>
                           </div>
@@ -3409,7 +2493,7 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                       </div>
 
                       <div>
-                        <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
+                        <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
                           Trạng thái hoạt động
                         </label>
                         <select
@@ -3419,10 +2503,10 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                             width: '100%',
                             padding: '8px 10px',
                             borderRadius: '6px',
-                            border: '1px solid #cbd5e1',
+                            border: '1px solid var(--dm-border-strong)',
                             fontSize: '12.5px',
-                            color: '#0f172a',
-                            background: '#ffffff',
+                            color: 'var(--dm-text-strong)',
+                            background: 'var(--dm-surface)',
                             boxSizing: 'border-box',
                           }}
                         >
@@ -3434,7 +2518,6 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Sức chứa tối đa & Đang lưu trú */}
                     {renderCapacityOccupancyFields({
                       capacity: editShelterCapacity,
                       onCapacityChange: (nextVal) => {
@@ -3459,10 +2542,9 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                       errors: editShelterErrors,
                     })}
 
-                    {/* Địa chỉ cụ thể */}
                     <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
-                        Địa chỉ cụ thể <span style={{ color: '#dc2626' }}>*</span>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
+                        Địa chỉ cụ thể <span style={{ color: 'var(--dm-red-text)' }}>*</span>
                       </label>
                       <input
                         type="text"
@@ -3477,16 +2559,16 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                           width: '100%',
                           padding: '8px 12px',
                           borderRadius: '6px',
-                          border: editShelterErrors.address ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
-                          background: editShelterErrors.address ? '#fff5f5' : '#ffffff',
+                          border: editShelterErrors.address ? '1.5px solid #dc2626' : '1px solid var(--dm-border-strong)',
+                          background: editShelterErrors.address ? '#fff5f5' : 'var(--dm-surface)',
                           fontSize: '13px',
-                          color: '#0f172a',
+                          color: 'var(--dm-text-strong)',
                           boxSizing: 'border-box',
                           outline: 'none',
                         }}
                       />
                       {editShelterErrors.address && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: '#dc2626', fontSize: '11.5px', fontWeight: 500 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: 'var(--dm-red-text)', fontSize: '11.5px', fontWeight: 500 }}>
                           <AlertTriangle size={12} style={{ flexShrink: 0 }} />
                           <span>{editShelterErrors.address}</span>
                         </div>
@@ -3533,9 +2615,8 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                       }}
                     />
 
-                    {/* Ghi chú */}
                     <div>
-                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '5px' }}>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
                         Ghi chú trang thiết bị &amp; Hướng dẫn tiếp cận
                       </label>
                       <textarea
@@ -3547,10 +2628,669 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                           width: '100%',
                           padding: '7px 10px',
                           borderRadius: '6px',
-                          border: '1px solid #cbd5e1',
+                          border: '1px solid var(--dm-border-strong)',
                           fontSize: '12.5px',
-                          color: '#0f172a',
-                          background: '#ffffff',
+                          color: 'var(--dm-text-strong)',
+                          background: 'var(--dm-surface)',
+                          boxSizing: 'border-box',
+                          resize: 'vertical',
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+                gap: '20px',
+              }}
+            >
+                {/* Cột 1: Thông tin năng lực & Quản lý */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div style={{ background: 'var(--dm-surface-subtle)', padding: '14px', borderRadius: '8px', border: '1px solid var(--dm-border)' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--dm-text-muted)', textTransform: 'uppercase', marginBottom: '8px' }}>
+                      Phân loại &amp; Địa phương
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '4px 10px',
+                          borderRadius: '6px',
+                          background: 'var(--dm-surface)',
+                          color: 'var(--dm-text-strong)',
+                          fontWeight: 600,
+                          fontSize: '12.5px',
+                          border: '1px solid var(--dm-border-strong)',
+                        }}
+                      >
+                        <ShelterTypeIcon type={detailShelter.type} size={15} color="#16a34a" />
+                        {getShelterTypeLabel(detailShelter.type)}
+                      </span>
+
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          padding: '4px 10px',
+                          borderRadius: '6px',
+                          background: 'var(--dm-surface-subtle)',
+                          color: 'var(--dm-text-strong)',
+                          fontWeight: 600,
+                          fontSize: '12px',
+                          border: '1px solid var(--dm-border-strong)',
+                        }}
+                      >
+                        <MapPin size={13} color="#2563eb" />
+                        {getShelterDistrictName(detailShelter)}
+                      </span>
+
+                      {(() => {
+                        const st = getShelterStatusBadge(detailShelter.status, detailShelter.currentOccupancy, detailShelter.capacity);
+                        return (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '4px 10px',
+                              borderRadius: '6px',
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              background: st.bg,
+                              color: st.color,
+                              border: `1px solid ${st.border}`,
+                            }}
+                          >
+                            <span style={{ width: 6, height: 6, borderRadius: '50%', background: st.dot }} />
+                            {st.label}
+                          </span>
+                        );
+                      })()}
+                    </div>
+                  </div>
+
+                  {/* Thống kê năng lực tiếp nhận */}
+                  {(() => {
+                    const {
+                      capacity: cap,
+                      occupancy: occ,
+                      percent: pct,
+                      barPercent,
+                      isOverloaded,
+                      remaining,
+                      overloadCount,
+                    } = getShelterOccupancyMetrics(detailShelter.currentOccupancy, detailShelter.capacity);
+                    return (
+                      <div style={{ background: 'var(--dm-surface)', padding: '14px', borderRadius: '8px', border: '1px solid var(--dm-border)' }}>
+                        <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--dm-text-muted)', textTransform: 'uppercase', marginBottom: '8px' }}>
+                          Năng lực tiếp nhận &amp; Lưu trú an toàn
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', marginBottom: '12px' }}>
+                          <div style={{ background: 'var(--dm-surface-subtle)', padding: '10px', borderRadius: '6px', border: '1px solid var(--dm-border)', textAlign: 'center' }}>
+                            <div style={{ fontSize: '11px', color: 'var(--dm-text-muted)' }}>Sức chứa tối đa</div>
+                            <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--dm-text-strong)', marginTop: '2px' }}>
+                              {cap.toLocaleString()}
+                            </div>
+                          </div>
+                          <div style={{ background: 'var(--dm-surface-subtle)', padding: '10px', borderRadius: '6px', border: '1px solid var(--dm-border)', textAlign: 'center' }}>
+                            <div style={{ fontSize: '11px', color: 'var(--dm-text-muted)' }}>Đang lưu trú</div>
+                            <div style={{ fontSize: '16px', fontWeight: 700, color: isOverloaded ? 'var(--dm-red-text)' : 'var(--dm-amber-text)', marginTop: '2px' }}>
+                              {occ.toLocaleString()}
+                            </div>
+                          </div>
+                          <div style={{ background: isOverloaded ? 'var(--dm-red-bg)' : 'var(--dm-surface-subtle)', padding: '10px', borderRadius: '6px', border: `1px solid ${isOverloaded ? 'var(--dm-red-border)' : 'var(--dm-border)'}`, textAlign: 'center' }}>
+                            <div style={{ fontSize: '11px', color: isOverloaded ? 'var(--dm-red-text)' : 'var(--dm-text-muted)' }}>
+                              {isOverloaded ? 'Vượt sức chứa' : 'Chỗ còn trống'}
+                            </div>
+                            <div style={{ fontSize: '16px', fontWeight: 700, color: isOverloaded ? 'var(--dm-red-text)' : 'var(--dm-blue-text)', marginTop: '2px' }}>
+                              {isOverloaded ? `+${overloadCount.toLocaleString()}` : remaining.toLocaleString()}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Thanh tỷ lệ % */}
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' }}>
+                            <span style={{ color: 'var(--dm-text-muted)' }}>Tỷ lệ tiếp nhận:</span>
+                            <strong style={{ color: isOverloaded ? 'var(--dm-red-text)' : pct >= 90 ? 'var(--dm-red-text)' : pct >= 60 ? 'var(--dm-amber-text)' : 'var(--dm-blue-text)' }}>
+                              {pct}%{isOverloaded ? ' (Quá tải)' : ''}
+                            </strong>
+                          </div>
+                          <div style={{ width: '100%', height: 8, background: 'var(--dm-surface-hover)', borderRadius: 4, overflow: 'hidden' }}>
+                            <div
+                              style={{
+                                width: `${barPercent}%`,
+                                height: '100%',
+                                background: pct >= 90 ? '#ef4444' : pct >= 60 ? '#f59e0b' : '#22c55e',
+                                borderRadius: 4,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <div style={{ background: 'var(--dm-surface)', padding: '14px', borderRadius: '8px', border: '1px solid var(--dm-border)' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--dm-text-muted)', textTransform: 'uppercase', marginBottom: '4px' }}>
+                      Địa chỉ cụ thể
+                    </div>
+                    <div style={{ fontSize: '13px', fontWeight: 500, color: 'var(--dm-text-strong)', lineHeight: '1.4' }}>
+                      {detailShelter.address}
+                    </div>
+
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--dm-text-muted)', textTransform: 'uppercase', marginTop: '12px', marginBottom: '4px' }}>
+                      Đơn vị quản lý cơ sở
+                    </div>
+                    <div style={{ fontSize: '13px', color: 'var(--dm-text-secondary)', lineHeight: '1.5' }}>
+                      {typeof detailShelter.createdBy === 'object' ? (detailShelter.createdBy?.fullName || 'Ban chỉ huy PCTT địa phương') : 'Ban chỉ huy PCTT địa phương'}
+                    </div>
+                  </div>
+
+                  {detailShelter.images && detailShelter.images.length > 0 && (
+                    <div style={{ background: 'var(--dm-surface)', padding: '14px', borderRadius: '8px', border: '1px solid var(--dm-border)' }}>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--dm-text-muted)', textTransform: 'uppercase', marginBottom: '8px' }}>
+                        Hình ảnh địa điểm ({detailShelter.images.length})
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(75px, 1fr))', gap: '8px' }}>
+                        {detailShelter.images.map((imgUrl, i) => (
+                          <div
+                            key={`${imgUrl}-${i}`}
+                            onClick={() =>
+                              setSelectedShelterPhoto({
+                                images: detailShelter.images || [],
+                                activeIndex: i,
+                                title: detailShelter.name,
+                              })
+                            }
+                            style={{
+                              height: '76px',
+                              borderRadius: '6px',
+                              overflow: 'hidden',
+                              cursor: 'pointer',
+                              border: '1px solid var(--dm-border-strong)',
+                            }}
+                            title="Bấm để xem ảnh phóng to"
+                          >
+                            <img src={imgUrl} alt={`Ảnh địa điểm ${i + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Cột 2: Bản đồ nhỏ hiển thị vị trí */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div style={{ background: 'var(--dm-surface)', padding: '14px', borderRadius: '8px', border: '1px solid var(--dm-border)', display: 'flex', flexDirection: 'column', height: '100%' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+                      <span style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--dm-text-strong)' }}>
+                        Vị trí trên bản đồ
+                      </span>
+                      {detailShelter.location?.coordinates && (
+                        <span style={{ fontSize: '11px', color: 'var(--dm-text-muted)' }}>
+                          [{detailShelter.location.coordinates[1].toFixed(5)}, {detailShelter.location.coordinates[0].toFixed(5)}]
+                        </span>
+                      )}
+                    </div>
+
+                    <div style={{ flex: 1, minHeight: '280px' }}>
+                      {detailShelter.location?.coordinates ? (
+                        <ShelterMiniMap
+                          lat={detailShelter.location.coordinates[1]}
+                          lng={detailShelter.location.coordinates[0]}
+                          name={detailShelter.name}
+                          type={detailShelter.type}
+                        />
+                      ) : (
+                        <div style={{ height: '280px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--dm-surface-subtle)', color: 'var(--dm-text-muted)' }}>
+                          Chưa có dữ liệu tọa độ
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
+                      {detailShelter.location?.coordinates && (
+                        <a
+                          href={`https://www.google.com/maps?q=${detailShelter.location.coordinates[1]},${detailShelter.location.coordinates[0]}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="sos-btn-flat"
+                          style={{ flex: 1, justifyContent: 'center' }}
+                        >
+                          <ExternalLink size={13} />
+                          <span>Google Maps</span>
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        className="sos-btn-flat primary"
+                        style={{ flex: 1, justifyContent: 'center' }}
+                        onClick={() => {
+                          setDetailShelter(null);
+                          onOpenMap();
+                        }}
+                      >
+                        <MapPin size={13} />
+                        <span>Bản đồ Tác chiến</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+            </div>
+            )
+          )}
+        </DetailSheet>
+          );
+        })()}
+
+        {/* ============================================================ */}
+        {/* MODAL TẠO ĐIỂM TRÚ ẨN MỚI (DÀNH CHO ADMIN & CÁN BỘ ĐỊA PHƯƠNG) */}
+        {/* ============================================================ */}
+        {isCreateShelterOpen && (
+          <div
+            data-modal-layer="confirm"
+            style={{
+              position: 'fixed',
+              inset: 0,
+              backgroundColor: 'rgba(15, 23, 42, 0.7)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              zIndex: 10000,
+              padding: '16px',
+            }}
+            onClick={closeCreateShelterModal}
+          >
+            <div
+              style={{
+                backgroundColor: 'var(--dm-surface)',
+                borderRadius: '12px',
+                width: '100%',
+                maxWidth: '960px',
+                maxHeight: '92vh',
+                display: 'flex',
+                flexDirection: 'column',
+                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+                border: '1px solid var(--dm-border-strong)',
+                overflow: 'hidden',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header Modal */}
+              <div
+                style={{
+                  padding: '14px 20px',
+                  borderBottom: '1px solid var(--dm-border)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  background: 'var(--dm-surface-subtle)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <div
+                    style={{
+                      width: '36px',
+                      height: '36px',
+                      borderRadius: '8px',
+                      backgroundColor: 'var(--dm-blue-bg)',
+                      color: 'var(--dm-blue-text)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <PlusCircle size={20} />
+                  </div>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: 'var(--dm-text-strong)' }}>
+                      Khởi Tạo Điểm Trú Ẩn / Trạm An Toàn Mới
+                    </h3>
+                    <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: 'var(--dm-text-muted)' }}>
+                      {isAdmin
+                        ? 'Quản trị viên thiết lập cơ sở sơ tán và chọn khu vực hành chính trên toàn hệ thống.'
+                        : `Cán bộ địa phương ${accountAreaDisplayName} thiết lập cơ sở sơ tán và công bố phục vụ ứng cứu thiên tai.`}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={closeCreateShelterModal}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    color: 'var(--dm-text-muted)',
+                    padding: '4px',
+                  }}
+                  title="Đóng"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Body Form 2 Cột */}
+              <div
+                style={{
+                  padding: '18px 20px',
+                  overflowY: 'auto',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '16px',
+                }}
+              >
+                {/* Thông báo lỗi tổng quát */}
+                {createShelterErrors.general && (
+                  <div
+                    style={{
+                      background: 'var(--dm-red-bg)',
+                      border: '1px solid var(--dm-red-border)',
+                      borderRadius: '8px',
+                      padding: '10px 14px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      color: 'var(--dm-red-text)',
+                      fontSize: '12.5px',
+                      fontWeight: 500,
+                    }}
+                  >
+                    <AlertTriangle size={16} style={{ color: 'var(--dm-red-text)', flexShrink: 0 }} />
+                    <span>{createShelterErrors.general}</span>
+                  </div>
+                )}
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
+                    gap: '18px',
+                  }}
+                >
+                  {/* CỘT TRÁI: TÊN CƠ SỞ, CHỌN LOẠI CƠ SỞ (CARDS GRID), ĐỊA BÀN, SỨC CHỨA, ĐỊA CHỈ */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    {/* 1. Tên cơ sở */}
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
+                        Tên điểm trú ẩn / cơ sở an toàn <span style={{ color: 'var(--dm-red-text)' }}>*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={createShelterName}
+                        onChange={(e) => {
+                          setCreateShelterName(e.target.value);
+                          if (createShelterErrors.name) {
+                            setCreateShelterErrors((prev) => ({ ...prev, name: undefined, general: undefined }));
+                          }
+                        }}
+                        placeholder="Ví dụ: Trường Tiểu học Lê Quý Đôn - Điểm Sơ Tán Bão Lũ"
+                        style={{
+                          width: '100%',
+                          padding: '8px 12px',
+                          borderRadius: '6px',
+                          border: createShelterErrors.name ? '1.5px solid #dc2626' : '1px solid var(--dm-border-strong)',
+                          background: createShelterErrors.name ? '#fff5f5' : 'var(--dm-surface)',
+                          fontSize: '13px',
+                          color: 'var(--dm-text-strong)',
+                          boxSizing: 'border-box',
+                          outline: 'none',
+                        }}
+                      />
+                      {createShelterErrors.name && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: 'var(--dm-red-text)', fontSize: '11.5px', fontWeight: 500 }}>
+                          <AlertTriangle size={12} style={{ flexShrink: 0 }} />
+                          <span>{createShelterErrors.name}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 2. CHỌN LOẠI CƠ SỞ (DROPDOWN) */}
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '6px' }}>
+                        Phân loại cơ sở an toàn <span style={{ color: 'var(--dm-red-text)' }}>*</span>
+                      </label>
+                      <select
+                        value={createShelterType}
+                        onChange={(e) => setCreateShelterType(e.target.value as any)}
+                        style={{
+                          width: '100%',
+                          padding: '8px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid var(--dm-border-strong)',
+                          fontSize: '12.5px',
+                          color: 'var(--dm-text-strong)',
+                          background: 'var(--dm-surface)',
+                          boxSizing: 'border-box',
+                        }}
+                      >
+                        {SHELTER_TYPE_CARDS.map((item) => (
+                          <option key={`create-type-${item.key}`} value={item.key}>
+                            {item.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* 3. Khu vực hành chính & Trạng thái ban đầu */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
+                          Khu vực quản lý
+                        </label>
+                        {isAdmin ? (
+                          <div>
+                            <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--dm-text-secondary)', marginBottom: '3px' }}>
+                              Phường / Xã ({daNangProvince?.name || 'Thành phố Đà Nẵng'})
+                            </div>
+                            <SearchableSelect
+                              ariaLabel="Chọn Phường / Xã quản lý điểm trú ẩn"
+                              searchPlaceholder="Tìm nhanh Phường / Xã..."
+                              value={createShelterAreaId || daNangProvinceId}
+                              onChange={(val) => {
+                                setCreateShelterAreaId(val);
+                                const found = areas.find((a) => String(a._id) === val);
+                                if (found && (!createShelterAddress || areas.some((a) => a.name === createShelterAddress))) {
+                                  setCreateShelterAddress(found.name);
+                                }
+                              }}
+                              triggerStyle={{
+                                width: '100%',
+                                padding: '8px 10px',
+                                borderRadius: '6px',
+                                border: '1px solid var(--dm-border-strong)',
+                                fontSize: '12.5px',
+                                color: 'var(--dm-text-strong)',
+                                background: 'var(--dm-surface)',
+                              }}
+                              options={[
+                                {
+                                  value: daNangProvinceId,
+                                  label: `Toàn ${daNangProvince?.name || 'Thành phố Đà Nẵng'} (${daNangWards.length} Phường/Xã)`,
+                                  keywords: 'tat ca toan thanh pho da nang',
+                                },
+                                ...daNangWards.map((w) => ({
+                                  value: w._id,
+                                  label: w.name,
+                                  badgeText: w.code || undefined,
+                                  keywords: `${w.name} ${w.code || ''}`,
+                                })),
+                              ]}
+                            />
+                          </div>
+                        ) : (
+                          <div
+                            style={{
+                              width: '100%',
+                              padding: '8px 12px',
+                              borderRadius: '6px',
+                              border: '1px solid var(--dm-border-strong)',
+                              background: 'var(--dm-surface-subtle)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '8px',
+                              boxSizing: 'border-box',
+                              minHeight: '36px',
+                            }}
+                          >
+                            <MapPin size={15} color="#0284c7" style={{ flexShrink: 0 }} />
+                            <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)' }}>
+                              {accountAreaDisplayName}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
+                          Trạng thái ban đầu
+                        </label>
+                        <select
+                          value={createShelterStatus}
+                          onChange={(e) => setCreateShelterStatus(e.target.value as any)}
+                          style={{
+                            width: '100%',
+                            padding: '8px 10px',
+                            borderRadius: '6px',
+                            border: '1px solid var(--dm-border-strong)',
+                            fontSize: '12.5px',
+                            color: 'var(--dm-text-strong)',
+                            background: 'var(--dm-surface)',
+                            boxSizing: 'border-box',
+                          }}
+                        >
+                          <option value="ACTIVE">Sẵn sàng đón tiếp (ACTIVE)</option>
+                          <option value="MAINTENANCE">Bảo trì / Sửa chữa</option>
+                          <option value="FULL">Đã đầy công suất (FULL)</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Sức chứa tối đa & Đang lưu trú ban đầu */}
+                    {renderCapacityOccupancyFields({
+                      capacity: createShelterCapacity,
+                      onCapacityChange: (nextVal) => {
+                        setCreateShelterCapacity(nextVal);
+                        if (createShelterErrors.capacity || createShelterErrors.occupancy || createShelterErrors.general) {
+                          setCreateShelterErrors((prev) => ({
+                            ...prev,
+                            capacity: undefined,
+                            occupancy: undefined,
+                            general: undefined,
+                          }));
+                        }
+                      },
+                      occupancy: createShelterOccupancy,
+                      onOccupancyChange: (nextVal) => {
+                        setCreateShelterOccupancy(nextVal);
+                        if (createShelterErrors.occupancy || createShelterErrors.general) {
+                          setCreateShelterErrors((prev) => ({ ...prev, occupancy: undefined, general: undefined }));
+                        }
+                      },
+                      occupancyLabel: 'Đang lưu trú ban đầu',
+                      occupancyPlaceholder: 'VD: 0',
+                      errors: createShelterErrors,
+                    })}
+
+                    {/* 4. Địa chỉ cụ thể */}
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
+                        Địa chỉ cụ thể cơ sở <span style={{ color: 'var(--dm-red-text)' }}>*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={createShelterAddress}
+                        onChange={(e) => {
+                          setCreateShelterAddress(e.target.value);
+                          if (createShelterErrors.address) {
+                            setCreateShelterErrors((prev) => ({ ...prev, address: undefined, general: undefined }));
+                          }
+                        }}
+                        placeholder="Số nhà, tên đường, phường/xã..."
+                        style={{
+                          width: '100%',
+                          padding: '8px 12px',
+                          borderRadius: '6px',
+                          border: createShelterErrors.address ? '1.5px solid #dc2626' : '1px solid var(--dm-border-strong)',
+                          background: createShelterErrors.address ? '#fff5f5' : 'var(--dm-surface)',
+                          fontSize: '13px',
+                          color: 'var(--dm-text-strong)',
+                          boxSizing: 'border-box',
+                          outline: 'none',
+                        }}
+                      />
+                      {createShelterErrors.address && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: 'var(--dm-red-text)', fontSize: '11.5px', fontWeight: 500 }}>
+                          <AlertTriangle size={12} style={{ flexShrink: 0 }} />
+                          <span>{createShelterErrors.address}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <MultiImageUploader
+                      inputId="create-shelter-images"
+                      label="Hình ảnh địa điểm"
+                      pendingImages={createPendingImages}
+                      onAddFiles={(files) =>
+                        appendPendingImageFiles(files, setCreatePendingImages, notifyInvalidImageFile)
+                      }
+                      onRemovePending={(id) => removePendingImageItem(id, setCreatePendingImages)}
+                      onPreviewImage={(_url, images, index) =>
+                        setSelectedShelterPhoto({ images, activeIndex: index, title: createShelterName || 'Hình ảnh địa điểm' })
+                      }
+                      disabled={submittingCreateShelter}
+                    />
+                  </div>
+
+                  {/* CỘT PHẢI: TÌM KIẾM ĐỊA ĐIỂM, TỌA ĐỘ & BẢN ĐỒ */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    <LocationSearchMapPicker
+                      lat={createShelterLat}
+                      lng={createShelterLng}
+                      markerHtml={getShelterMarkerHtml(createShelterType)}
+                      selectedAreaName={daNangProvince?.name || 'Thành phố Đà Nẵng'}
+                      accentColor="#0284c7"
+                      mapHeight={250}
+                      error={createShelterErrors.coordinates}
+                      onLocationSelected={(newLat, newLng, detectedAddress) => {
+                        setCreateShelterLat(Number(newLat.toFixed(5)));
+                        setCreateShelterLng(Number(newLng.toFixed(5)));
+                        if (createShelterErrors.coordinates) {
+                          setCreateShelterErrors((prev) => ({ ...prev, coordinates: undefined, general: undefined }));
+                        }
+                        if (detectedAddress && isPlaceholderShelterAddress(createShelterAddress)) {
+                          setCreateShelterAddress(detectedAddress);
+                          setCreateShelterErrors((prev) => ({ ...prev, address: undefined, general: undefined }));
+                        }
+                      }}
+                    />
+
+                    {/* Ghi chú cơ sở vật chất / Hướng dẫn */}
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-strong)', marginBottom: '5px' }}>
+                        Ghi chú trang thiết bị &amp; Hướng dẫn tiếp cận
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={createShelterNotes}
+                        onChange={(e) => setCreateShelterNotes(e.target.value)}
+                        placeholder="Ví dụ: Có máy phát điện dự phòng, 2 bồn chứa nước sạch, phụ trách bởi Đ/c Minh..."
+                        style={{
+                          width: '100%',
+                          padding: '7px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid var(--dm-border-strong)',
+                          fontSize: '12.5px',
+                          color: 'var(--dm-text-strong)',
+                          background: 'var(--dm-surface)',
                           boxSizing: 'border-box',
                           resize: 'vertical',
                         }}
@@ -3564,8 +3304,8 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
               <div
                 style={{
                   padding: '12px 20px',
-                  borderTop: '1px solid #e2e8f0',
-                  background: '#f8fafc',
+                  borderTop: '1px solid var(--dm-border)',
+                  background: 'var(--dm-surface-subtle)',
                   display: 'flex',
                   justifyContent: 'flex-end',
                   alignItems: 'center',
@@ -3575,8 +3315,8 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                 <button
                   type="button"
                   className="sos-btn-flat"
-                  disabled={submittingEditShelter}
-                  onClick={closeEditShelterModal}
+                  disabled={submittingCreateShelter}
+                  onClick={closeCreateShelterModal}
                 >
                   Hủy bỏ
                 </button>
@@ -3584,21 +3324,18 @@ export const SheltersView: React.FC<SheltersViewProps> = ({
                 <button
                   type="button"
                   className="sos-btn-flat primary"
-                  disabled={submittingEditShelter}
-                  onClick={handleSubmitEditShelter}
+                  disabled={submittingCreateShelter}
+                  onClick={handleSubmitCreateShelter}
                   style={{
                     padding: '7px 18px',
-                    backgroundColor: '#0284c7',
-                    color: '#ffffff',
-                    borderColor: '#0284c7',
                   }}
                 >
-                  {submittingEditShelter ? (
+                  {submittingCreateShelter ? (
                     <Loader2 size={14} className="animate-spin" />
                   ) : (
                     <CheckCircle2 size={14} />
                   )}
-                  <span>Xác nhận cập nhật thông tin</span>
+                  <span>Xác nhận tạo điểm trú ẩn</span>
                 </button>
               </div>
             </div>

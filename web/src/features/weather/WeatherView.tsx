@@ -20,8 +20,17 @@ import {
 } from '@/api/area.api';
 import { toast } from '@/components/common/toast';
 import { SearchableSelect } from '@/components/common/SearchableSelect';
+import { DetailSheet } from '@/components/common/DetailSheet';
+import { SyncLogoLoader } from '@/components/common/SyncLogoLoader';
 import { useGlobalModals } from '@/hooks/useGlobalModals';
 import { exportWeatherArticlesExcel } from './exportWeatherExcel';
+import {
+  ExcelExportButton,
+  TableBulkActionBar,
+  TableRowCheckbox,
+  TableSelectAllCheckbox,
+  runBulkOperation,
+} from '@/components/common/TableBulkKit';
 import {
   CloudSun,
   RefreshCw,
@@ -48,12 +57,10 @@ import {
   LayoutGrid,
   Table as TableIcon,
   Sparkles,
-  CheckCheck,
   SlidersHorizontal,
   BellRing,
   Send,
   Smartphone,
-  Download,
   PlusCircle,
 } from 'lucide-react';
 import './WeatherView.css';
@@ -163,6 +170,8 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
   const [isFormOpen, setIsFormOpen] = useState<boolean>(false);
   const [editingItem, setEditingItem] = useState<WeatherArticleItem | null>(null);
   const [detailItem, setDetailItem] = useState<WeatherArticleItem | null>(null);
+  const [isDetailEditing, setIsDetailEditing] = useState<boolean>(false);
+  const [editFormInitial, setEditFormInitial] = useState<CreateWeatherPayload | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [runningWorkflow, setRunningWorkflow] = useState<boolean>(false);
   const [exportingWeather, setExportingWeather] = useState<boolean>(false);
@@ -370,8 +379,30 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
     [todayDateMax]
   );
 
+  const buildWeatherEditSnapshot = (item: WeatherArticleItem): CreateWeatherPayload => ({
+    title: item.title,
+    content: item.content,
+    summary: item.summary || '',
+    category: item.category || 'mua_lu',
+    score:
+      typeof item.relevance_score === 'number' && item.relevance_score > 0
+        ? item.relevance_score
+        : typeof item.score === 'number' && item.score > 0
+          ? item.score
+          : item.relevance_score ?? item.score ?? 80,
+    area: item.area || '',
+    imageUrl: item.imageUrl || item.image_url || '',
+    articleUrl: item.articleUrl || item.source_url || '',
+    articleTitle: item.articleTitle || item.source_name || '',
+    sourceName: item.sourceName || item.source_name || '',
+    publishedAt: toDateInputValue(item.published_at || item.publishedAt),
+    status: item.status || 'ACTIVE',
+  });
+
   const handleOpenCreateModal = () => {
     setEditingItem(null);
+    setIsDetailEditing(false);
+    setEditFormInitial(null);
     setFormValues({
       title: '',
       content: '',
@@ -390,31 +421,22 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
   };
 
   const handleOpenEditModal = (item: WeatherArticleItem) => {
+    const snapshot = buildWeatherEditSnapshot(item);
+    setDetailItem(item);
     setEditingItem(item);
-    setFormValues({
-      title: item.title,
-      content: item.content,
-      summary: item.summary || '',
-      category: item.category || 'mua_lu',
-      score:
-        typeof item.relevance_score === 'number' && item.relevance_score > 0
-          ? item.relevance_score
-          : typeof item.score === 'number' && item.score > 0
-            ? item.score
-            : item.relevance_score ?? item.score ?? 80,
-      area: item.area || '',
-      imageUrl: item.imageUrl || item.image_url || '',
-      articleUrl: item.articleUrl || item.source_url || '',
-      articleTitle: item.articleTitle || item.source_name || '',
-      sourceName: item.sourceName || item.source_name || '',
-      publishedAt: toDateInputValue(item.published_at || item.publishedAt),
-      status: item.status || 'ACTIVE',
-    });
-    setIsFormOpen(true);
+    setFormValues(snapshot);
+    setEditFormInitial(snapshot);
+    setIsDetailEditing(true);
+    setIsFormOpen(false);
   };
 
-  const handleSubmitForm = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const isWeatherEditDirty = useMemo(() => {
+    if (!detailItem || !isDetailEditing || !editFormInitial) return false;
+    return JSON.stringify(formValues) !== JSON.stringify(editFormInitial);
+  }, [detailItem, isDetailEditing, formValues, editFormInitial]);
+
+  const handleSubmitForm = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!formValues.title.trim()) {
       toast.warning('Vui lòng nhập tiêu đề bản tin');
       return;
@@ -432,12 +454,36 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
       setSubmitting(true);
       if (editingItem) {
         await updateWeatherArticleApi(editingItem._id, formValues);
+        const updatedDetail: WeatherArticleItem = {
+          ...editingItem,
+          title: formValues.title,
+          content: formValues.content,
+          summary: formValues.summary,
+          category: formValues.category as any,
+          score: formValues.score,
+          relevance_score: formValues.score,
+          area: formValues.area,
+          imageUrl: formValues.imageUrl,
+          image_url: formValues.imageUrl,
+          articleUrl: formValues.articleUrl,
+          source_url: formValues.articleUrl,
+          articleTitle: formValues.articleTitle,
+          sourceName: formValues.sourceName,
+          source_name: formValues.sourceName,
+          publishedAt: formValues.publishedAt || undefined,
+          published_at: formValues.publishedAt || undefined,
+          status: (formValues.status as any) || editingItem.status,
+        };
+        setDetailItem(updatedDetail);
+        setEditingItem(null);
+        setEditFormInitial(null);
+        setIsDetailEditing(false);
         toast.success('Cập nhật bản tin thời tiết thành công!');
       } else {
         await createWeatherArticleApi(formValues);
         toast.success('Khởi tạo bản tin thời tiết thành công!');
+        setIsFormOpen(false);
       }
-      setIsFormOpen(false);
       fetchArticles();
     } catch (err: any) {
       toast.error(err.message || 'Thao tác không thành công');
@@ -672,56 +718,61 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
     });
   };
 
-  // Batch action: Xóa đồng loạt nhiều bài viết đã chọn
-  const handleBatchDelete = () => {
-    if (selectedIds.size === 0) return;
-    const count = selectedIds.size;
-    const isArchivedTab = activeTab === 'archived';
-    setConfirmModal({
-      isOpen: true,
-      title: isArchivedTab
-        ? `Xác nhận xóa vĩnh viễn ${count} bản tin đã chọn`
-        : `Xác nhận xóa ${count} bản tin đã chọn`,
-      message: isArchivedTab
-        ? `Các bản tin này đang nằm trong kho lưu trữ. Bạn có chắc chắn muốn xóa vĩnh viễn đồng loạt ${count} bản tin đã chọn khỏi cơ sở dữ liệu? Hành động này không thể hoàn tác.`
-        : `Bạn có chắc chắn muốn xóa/lưu trữ đồng loạt ${count} bản tin đã chọn? Sau khi xóa, các bản tin này sẽ không còn hiển thị và bị gỡ bỏ khỏi ứng dụng di động.`,
-      type: 'danger',
-      confirmText: isArchivedTab ? `Xóa vĩnh viễn (${count})` : `Xóa ${count} bản tin`,
-      cancelText: 'Hủy bỏ',
-      onConfirm: async () => {
-        try {
-          setBatchLoading(true);
-          const ids = Array.from(selectedIds);
-          let successCount = 0;
-          await Promise.all(
-            ids.map(async (id) => {
-              try {
-                const article = articles.find((a) => a._id === id);
-                const shouldPermanent = isArchivedTab || article?.status === 'ARCHIVED';
-                await deleteWeatherArticleApi(id, shouldPermanent ? { permanent: true } : undefined);
-                successCount++;
-              } catch (e) {
-                console.error(`Lỗi xóa ID ${id}:`, e);
-              }
-            })
-          );
-          toast.success(
-            isArchivedTab
-              ? `Đã xóa vĩnh viễn thành công ${successCount}/${ids.length} bản tin đã chọn!`
-              : `Đã xóa thành công ${successCount}/${ids.length} bản tin đã chọn!`
-          );
-          if (detailItem && ids.includes(detailItem._id)) {
-            setDetailItem(null);
-          }
-          setSelectedIds(new Set());
-          fetchArticles();
-        } catch (err: any) {
-          toast.error(err.message || 'Lỗi khi xóa đồng loạt bản tin');
-        } finally {
-          setBatchLoading(false);
+  // Batch action: Đóng / Lưu trữ hàng loạt bản tin đã chọn
+  const handleBulkArchiveSelected = async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    setBatchLoading(true);
+    try {
+      const { succeeded, failed } = await runBulkOperation(ids, (id) =>
+        updateWeatherArticleApi(id, { status: 'ARCHIVED' })
+      );
+      if (succeeded.length > 0) {
+        toast.success(`Đã đóng / lưu trữ ${succeeded.length} bản tin thời tiết.`);
+        if (detailItem && succeeded.includes(detailItem._id)) {
+          setDetailItem(null);
         }
-      },
-    });
+      }
+      if (failed.length > 0) {
+        toast.error(`Không thể lưu trữ ${failed.length} bản tin: ${failed[0].error}`);
+      }
+      setSelectedIds(new Set());
+      fetchArticles();
+    } finally {
+      setBatchLoading(false);
+    }
+  };
+
+  // Batch action: Xóa đồng loạt nhiều bài viết đã chọn (được xác nhận bởi TableBulkActionBar)
+  const handleBatchDelete = async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    const isArchivedTab = activeTab === 'archived';
+    setBatchLoading(true);
+    try {
+      const { succeeded, failed } = await runBulkOperation(ids, (id) => {
+        const article = articles.find((a) => a._id === id);
+        const shouldPermanent = isArchivedTab || article?.status === 'ARCHIVED';
+        return deleteWeatherArticleApi(id, shouldPermanent ? { permanent: true } : undefined);
+      });
+      if (succeeded.length > 0) {
+        toast.success(
+          isArchivedTab
+            ? `Đã xóa vĩnh viễn ${succeeded.length}/${ids.length} bản tin đã chọn!`
+            : `Đã xóa ${succeeded.length}/${ids.length} bản tin đã chọn!`
+        );
+        if (detailItem && succeeded.includes(detailItem._id)) {
+          setDetailItem(null);
+        }
+      }
+      if (failed.length > 0) {
+        toast.error(`Không thể xóa ${failed.length} bản tin: ${failed[0].error}`);
+      }
+      setSelectedIds(new Set());
+      fetchArticles();
+    } finally {
+      setBatchLoading(false);
+    }
   };
 
   // Toggle selection
@@ -759,7 +810,7 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
   };
 
   // Xuất biểu mẫu Excel (.xlsx) danh sách bản tin thời tiết theo tab & bộ lọc hiện tại
-  const handleExportWeatherExcel = async () => {
+  const handleExportWeatherExcel = async (onlySelected = false) => {
     setExportingWeather(true);
     try {
       const queryStatus =
@@ -771,10 +822,12 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
               ? 'archived'
               : undefined;
 
-      let exportList = articles;
+      let exportList = onlySelected
+        ? articles.filter((a) => selectedIds.has(a._id))
+        : articles;
       let exportCounts = globalCounts;
 
-      if (totalPages > 1 || totalItems > articles.length) {
+      if (!onlySelected && (totalPages > 1 || totalItems > articles.length)) {
         const res = await fetchWeatherArticlesApi({
           search: searchTerm.trim() || undefined,
           category: selectedCategory !== 'ALL' ? selectedCategory : undefined,
@@ -833,19 +886,17 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
             <h2>
               <CloudSun size={20} color="#0284c7" />
-              <span>QUẢN LÝ BẢN TIN &amp; CẢNH BÁO THỜI TIẾT</span>
+              <span>Bản tin thời tiết</span>
             </h2>
             <div
               className="weather-autoclean-tag"
-              title="Hệ thống chạy ngầm tự động xóa vĩnh viễn các bản tin lưu trữ (ARCHIVED) & tin pending cũ quá 2 ngày định kỳ mỗi 30 phút mà không cần thao tác nút nhấn."
+              title="Tự động xóa bản tin lưu trữ và bản tin chờ duyệt quá 2 ngày."
             >
               <Sparkles size={12} color="#10b981" />
-              <span>Tự động dọn lưu trữ 2 ngày</span>
+              <span>Tự dọn sau 2 ngày</span>
             </div>
           </div>
-          <p>
-            Theo dõi dữ liệu khí tượng từ AI crawler, kiểm duyệt và phát cảnh báo thiên tai tới ứng dụng di động.
-          </p>
+          <p>Duyệt tin khí tượng và phát cảnh báo thiên tai tới ứng dụng di động.</p>
         </div>
 
         <div className="weather-header-actions">
@@ -872,15 +923,12 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
             </button>
           )}
 
-          <button
-            className="btn-secondary-weather"
-            onClick={handleExportWeatherExcel}
-            disabled={exportingWeather || loading}
+          <ExcelExportButton
+            onClick={() => handleExportWeatherExcel(false)}
+            loading={exportingWeather}
+            disabled={loading || articles.length === 0}
             title="Xuất biểu mẫu Excel báo cáo danh sách bản tin thời tiết hiện tại (.xlsx)"
-          >
-            {exportingWeather ? <RefreshCw size={15} className="animate-spin" /> : <Download size={15} />}
-            {exportingWeather ? 'Đang xuất...' : 'Xuất Excel'}
-          </button>
+          />
           <button
             className="btn-secondary-weather"
             onClick={() => fetchArticles()}
@@ -1018,50 +1066,38 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
       )}
 
       {/* Batch Actions Bar for Selected Articles */}
-      {selectedIds.size > 0 && (
-        <div className="weather-batch-bar">
-          <div className="weather-batch-info">
-            <CheckCheck size={18} color="#0284c7" />
-            <span>
-              Đã chọn <strong>{selectedIds.size}</strong> bản tin
-              {activeTab === 'pending' ? ' chờ duyệt' : ''}
-            </span>
-          </div>
-          <div className="weather-batch-buttons">
-            {activeTab === 'pending' && (
-              <button
-                className="btn-batch-approve"
-                onClick={handleBatchApprove}
-                disabled={batchLoading}
-              >
-                <CheckCircle2 size={16} />
-                {batchLoading ? 'Đang duyệt...' : `Duyệt nhanh ${selectedIds.size} bản tin đã chọn`}
-              </button>
-            )}
+      <TableBulkActionBar
+        selectedCount={selectedIds.size}
+        totalFilteredCount={articles.length}
+        unitLabel="bản tin"
+        onSelectAllFiltered={() => setSelectedIds(new Set(articles.map((a) => a._id)))}
+        onClearSelection={() => setSelectedIds(new Set())}
+        onExportSelected={() => handleExportWeatherExcel(true)}
+        onCloseSelected={canManage && activeTab !== 'archived' ? handleBulkArchiveSelected : undefined}
+        closeLabel="Đóng / Lưu trữ"
+        closeConfirmTitle={`Đóng & lưu trữ ${selectedIds.size} bản tin đã chọn?`}
+        closeConfirmDesc="Các bản tin sẽ được chuyển sang kho Lưu trữ và ẩn khỏi ứng dụng di động."
+        onDeleteSelected={canManage ? handleBatchDelete : undefined}
+        deleteLabel={activeTab === 'archived' ? 'Xóa vĩnh viễn' : 'Xóa đã chọn'}
+        extraActions={
+          canManage && activeTab === 'pending' ? (
             <button
-              className="btn-batch-delete"
-              onClick={handleBatchDelete}
+              type="button"
+              className="btn-batch-approve"
+              onClick={handleBatchApprove}
               disabled={batchLoading}
             >
-              <Trash2 size={15} />
-              {batchLoading
-                ? 'Đang xóa...'
-                : activeTab === 'archived'
-                  ? `Xóa vĩnh viễn ${selectedIds.size} bản tin đã chọn`
-                  : `Xóa ${selectedIds.size} bản tin đã chọn`}
+              <CheckCircle2 size={14} />
+              <span>{batchLoading ? 'Đang duyệt...' : `Duyệt (${selectedIds.size})`}</span>
             </button>
-            <button className="btn-batch-clear" onClick={() => setSelectedIds(new Set())}>
-              Bỏ chọn
-            </button>
-          </div>
-        </div>
-      )}
+          ) : undefined
+        }
+      />
 
       {/* 5. Main Content Area: Table View or Grid View */}
       {loading && articles.length === 0 ? (
         <div className="weather-empty-state">
-          <RefreshCw size={36} className="animate-spin text-blue" />
-          <p>Đang tải dữ liệu bản tin thời tiết từ hệ thống...</p>
+          <SyncLogoLoader size="md" message="Đang tải dữ liệu bản tin thời tiết từ hệ thống..." />
         </div>
       ) : articles.length === 0 ? (
         <div className="weather-empty-state">
@@ -1093,10 +1129,14 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
               <thead>
                 <tr>
                   {canManage && (
-                    <th style={{ width: 40, textAlign: 'center' }}>
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.size === articles.length && articles.length > 0}
+                    <th className="sos-checkbox-col">
+                      <TableSelectAllCheckbox
+                        checked={articles.length > 0 && articles.every((a) => selectedIds.has(a._id))}
+                        indeterminate={
+                          articles.some((a) => selectedIds.has(a._id)) &&
+                          !articles.every((a) => selectedIds.has(a._id))
+                        }
+                        disabled={articles.length === 0}
                         onChange={handleToggleSelectAll}
                         title="Chọn tất cả bản tin trang này"
                       />
@@ -1123,7 +1163,8 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                         ? item.score
                         : item.relevance_score ?? item.score ?? 0;
                   const areaText = item.area || (item.regions && item.regions[0]) || 'Toàn quốc';
-                  const isSelected = selectedIds.has(item._id) || detailItem?._id === item._id;
+                  const isRowChecked = selectedIds.has(item._id);
+                  const isSelected = isRowChecked || detailItem?._id === item._id;
                   const isPending = (item.status || '').toUpperCase() === 'PENDING';
 
                   return (
@@ -1136,17 +1177,17 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                     >
                       {canManage && (
                         <td
-                          style={{ textAlign: 'center' }}
+                          className="sos-checkbox-col"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
+                          <TableRowCheckbox
+                            checked={isRowChecked}
                             onChange={() => handleToggleSelectOne(item._id)}
+                            ariaLabel={`Chọn bản tin ${item.title}`}
                           />
                         </td>
                       )}
-                      <td style={{ textAlign: 'center', color: '#64748b', fontWeight: 600 }}>
+                      <td style={{ textAlign: 'center', color: 'var(--dm-text-muted)', fontWeight: 600 }}>
                         {(currentPage - 1) * pageSize + index + 1}
                       </td>
                       <td style={{ textAlign: 'center' }}>
@@ -1384,31 +1425,412 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
         </div>
       )}
 
-      {/* 7. Modal: KIỂM DUYỆT & CHI TIẾT BẢN TIN (Admin Review Detail Desk - Right Drawer) */}
-      {detailItem && (
-        <div className="weather-modal-backdrop weather-drawer-backdrop" onClick={() => setDetailItem(null)}>
-          <div
-            className="weather-modal weather-modal-detail"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="weather-modal-header">
-              <div className="weather-modal-header-title">
-                <ShieldAlert size={20} color="#0284c7" />
-                <h3>CHI TIẾT &amp; PHÊ DUYỆT BẢN TIN KHÍ TƯỢNG</h3>
+      {/* 7. Drawer: KIỂM DUYỆT & CHI TIẾT BẢN TIN (Chronicle DetailSheet) */}
+      <DetailSheet
+        open={Boolean(detailItem)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDetailItem(null);
+            setIsDetailEditing(false);
+            setEditingItem(null);
+            setEditFormInitial(null);
+          }
+        }}
+        size="xl"
+        icon={<ShieldAlert className="size-4" />}
+        title={isDetailEditing ? 'Chỉnh sửa bản tin khí tượng' : 'Chi tiết & phê duyệt bản tin khí tượng'}
+        badges={detailItem ? renderStatusBadge(detailItem.status) : undefined}
+        description={
+          detailItem
+            ? detailItem.area ||
+              (detailItem.regions && detailItem.regions.join(', ')) ||
+              'Toàn quốc'
+            : undefined
+        }
+        saveBar={
+          detailItem && isDetailEditing
+            ? {
+                dirty: isWeatherEditDirty,
+                saving: submitting,
+                onSave: () => handleSubmitForm(),
+                onDiscard: () => {
+                  if (editFormInitial) setFormValues(editFormInitial);
+                },
+                saveLabel: 'Lưu bản tin',
+              }
+            : undefined
+        }
+        footer={
+          detailItem && (
+            isDetailEditing ? (
+              <>
+                <span style={{ fontSize: 12, color: 'var(--dm-text-muted)', fontWeight: 500 }}>
+                  Thay đổi thông tin bên trên để bật thanh lưu thay đổi
+                </span>
+                <div className="weather-modal-footer-right">
+                  <button
+                    type="button"
+                    className="btn-secondary-weather"
+                    disabled={submitting}
+                    onClick={() => {
+                      if (editFormInitial) setFormValues(editFormInitial);
+                      setIsDetailEditing(false);
+                      setEditingItem(null);
+                    }}
+                  >
+                    Quay lại xem chi tiết
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary-weather"
+                    disabled={submitting}
+                    onClick={() => {
+                      setDetailItem(null);
+                      setIsDetailEditing(false);
+                      setEditingItem(null);
+                      setEditFormInitial(null);
+                    }}
+                  >
+                    Đóng
+                  </button>
+                </div>
+              </>
+            ) : (
+            <>
+              <div className="weather-modal-footer-left">
+                {(detailItem.articleUrl || detailItem.source_url) && (
+                  <a
+                    href={detailItem.articleUrl || detailItem.source_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-secondary-weather"
+                    title="Mở tab mới xem bài gốc trên trang báo điện tử"
+                  >
+                    <ExternalLink size={15} />
+                    Xem bài báo gốc
+                  </a>
+                )}
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                {renderStatusBadge(detailItem.status)}
+
+              <div className="weather-modal-footer-right">
+                {canManage && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-secondary-weather"
+                      onClick={() => handleOpenEditModal(detailItem)}
+                      title="Chỉnh sửa câu từ, địa bàn, độ khẩn cấp"
+                    >
+                      <Edit2 size={15} />
+                      Chỉnh sửa
+                    </button>
+
+                    {detailItem.status === 'pending' ? (
+                      <>
+                        <button
+                          className="btn-reject-weather"
+                          onClick={() => handleArchive(detailItem)}
+                          title="Từ chối và chuyển bản tin vào lưu trữ"
+                        >
+                          <Trash2 size={15} />
+                          Từ chối / Lưu trữ
+                        </button>
+
+                        <button
+                          className="btn-approve-primary"
+                          onClick={() => handleApprove(detailItem)}
+                          title="Phê duyệt bản tin và phát hành lên ứng dụng di động ngay lập tức"
+                        >
+                          <CheckCircle2 size={16} />
+                          Duyệt &amp; Phát hành ngay
+                        </button>
+                      </>
+                    ) : detailItem.status === 'ARCHIVED' || detailItem.status === 'rejected' ? (
+                      <>
+                        <button
+                          className="btn-secondary-weather"
+                          onClick={() => handleRevertToPending(detailItem)}
+                          title="Thu hồi bản tin về trạng thái chờ duyệt"
+                        >
+                          <RotateCcw size={15} />
+                          Thu hồi
+                        </button>
+                        <button
+                          className="btn-reject-weather"
+                          onClick={() => handleDeletePermanent(detailItem)}
+                          title="Xóa vĩnh viễn khỏi CSDL ngay"
+                        >
+                          <Trash2 size={15} />
+                          Xóa vĩnh viễn
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          className="btn-secondary-weather"
+                          onClick={() => handleRevertToPending(detailItem)}
+                          title="Thu hồi bản tin về trạng thái chờ duyệt"
+                        >
+                          <RotateCcw size={15} />
+                          Thu hồi
+                        </button>
+                        <button
+                          className="btn-reject-weather"
+                          onClick={() => handleArchive(detailItem)}
+                          title="Lưu trữ bản tin này"
+                        >
+                          <Trash2 size={15} />
+                          Lưu trữ
+                        </button>
+                      </>
+                    )}
+                  </>
+                )}
+
                 <button
-                  className="weather-modal-close"
-                  onClick={() => setDetailItem(null)}
-                  title="Đóng cửa sổ"
+                  type="button"
+                  className="btn-secondary-weather"
+                  onClick={() => {
+                    setDetailItem(null);
+                    setIsDetailEditing(false);
+                    setEditingItem(null);
+                    setEditFormInitial(null);
+                  }}
                 >
-                  <X size={20} />
+                  Đóng
                 </button>
               </div>
-            </div>
+            </>
+            )
+          )
+        }
+      >
+        {detailItem && (
+          isDetailEditing ? (
+            <form onSubmit={handleSubmitForm} className="weather-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="weather-form-group">
+                <label className="weather-form-label">
+                  Tiêu đề bản tin <span className="required">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={300}
+                  placeholder="VD: Cảnh báo mưa to diện rộng và ngập lụt cục bộ tại Đà Nẵng..."
+                  className="weather-form-input"
+                  value={formValues.title}
+                  onChange={(e) =>
+                    setFormValues({ ...formValues, title: e.target.value })
+                  }
+                />
+              </div>
 
-            <div className="weather-modal-body">
+              <div className="weather-form-row">
+                <div className="weather-form-group">
+                  <label className="weather-form-label">
+                    Phân loại hiện tượng <span className="required">*</span>
+                  </label>
+                  <select
+                    className="weather-form-select"
+                    value={formValues.category}
+                    onChange={(e) =>
+                      setFormValues({ ...formValues, category: e.target.value })
+                    }
+                  >
+                    <option value="mua_lu">Mưa lớn &amp; Ngập lụt</option>
+                    <option value="bao_ap_thap">Bão &amp; Áp thấp nhiệt đới</option>
+                    <option value="canh_bao">Cảnh báo thiên tai</option>
+                    <option value="du_bao">Dự báo thời tiết thường kỳ</option>
+                    <option value="nang_nong">Nắng nóng gay gắt</option>
+                    <option value="ret_dam">Rét đậm / Rét hại</option>
+                    <option value="khac">Hiện tượng khác</option>
+                  </select>
+                </div>
+
+                <div className="weather-form-group">
+                  <label className="weather-form-label">
+                    Khu vực cảnh báo (Đà Nẵng) <span className="required">*</span>
+                  </label>
+                  {(() => {
+                    const daNangOptions = daNangProvince ? [daNangProvince, ...daNangWards] : daNangWards;
+                    const currentAreaName = formValues.area || '';
+                    const hasMatchingName = daNangOptions.some(
+                      (a) => a.name.toLowerCase() === currentAreaName.trim().toLowerCase()
+                    );
+                    const areaOptions = [
+                      ...(currentAreaName.trim() && !hasMatchingName
+                        ? [{ value: currentAreaName, label: currentAreaName, keywords: currentAreaName }]
+                        : []),
+                      ...daNangOptions.map((area) => ({
+                        value: area.name,
+                        label: area.name,
+                        badgeText:
+                          area.type === 'PROVINCE'
+                            ? 'Toàn TP'
+                            : area.name.startsWith('Đặc khu')
+                              ? 'Đặc khu'
+                              : area.code || 'Phường/Xã',
+                        keywords: `${area.name} ${area.code || ''} ${area.type === 'PROVINCE' ? 'tat ca toan thanh pho da nang' : ''}`,
+                      })),
+                    ];
+                    return (
+                      <SearchableSelect
+                        className="weather-form-input"
+                        ariaLabel="Chọn khu vực cảnh báo Đà Nẵng"
+                        placeholder="Chọn khu vực cảnh báo..."
+                        searchPlaceholder="Tìm nhanh Phường / Xã tại Đà Nẵng..."
+                        value={currentAreaName}
+                        onChange={(val) => {
+                          const matched = daNangOptions.find(
+                            (a) => a.name.toLowerCase() === val.trim().toLowerCase()
+                          );
+                          setFormValues({
+                            ...formValues,
+                            area: val,
+                            areaId: matched ? matched._id : formValues.areaId || daNangProvinceId || undefined,
+                          });
+                        }}
+                        triggerStyle={{ width: '100%', background: 'var(--dm-surface)', color: 'var(--dm-text-strong)' }}
+                        options={areaOptions}
+                      />
+                    );
+                  })()}
+                </div>
+              </div>
+
+              <div className="weather-form-row weather-form-row-3">
+                <div className="weather-form-group">
+                  <label className="weather-form-label">Độ khẩn cấp (0 - 100)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    className="weather-form-input"
+                    value={formValues.score}
+                    onChange={(e) =>
+                      setFormValues({
+                        ...formValues,
+                        score: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                      })
+                    }
+                  />
+                </div>
+
+                <div className="weather-form-group">
+                  <label className="weather-form-label">Trạng thái phát hành</label>
+                  <select
+                    className="weather-form-select"
+                    value={formValues.status}
+                    onChange={(e) =>
+                      setFormValues({ ...formValues, status: e.target.value })
+                    }
+                  >
+                    <option value="ACTIVE">ACTIVE (Kích hoạt ngay)</option>
+                    <option value="approved">Approved (Đã phê duyệt)</option>
+                    <option value="pending">Pending (Chờ duyệt)</option>
+                  </select>
+                </div>
+
+                <div className="weather-form-group">
+                  <label className="weather-form-label">Ngày đăng trên báo</label>
+                  <input
+                    type="date"
+                    max={todayDateMax}
+                    className="weather-form-input"
+                    style={
+                      isFuturePublishedDate(formValues.publishedAt)
+                        ? { borderColor: '#dc2626', background: 'var(--dm-red-bg)' }
+                        : undefined
+                    }
+                    value={formValues.publishedAt || ''}
+                    onChange={(e) => {
+                      const nextDate = e.target.value || null;
+                      if (nextDate && isFuturePublishedDate(nextDate)) {
+                        toast.warning('Không được chọn ngày đăng trong tương lai!');
+                      }
+                      setFormValues({ ...formValues, publishedAt: nextDate });
+                    }}
+                  />
+                  {isFuturePublishedDate(formValues.publishedAt) ? (
+                    <small style={{ color: 'var(--dm-red-text)', fontWeight: 600, fontSize: '11.5px' }}>
+                      Ngày đăng không được vượt quá hôm nay ({formatDate(todayDateMax)}).
+                    </small>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="weather-form-group">
+                <label className="weather-form-label">Tóm tắt ngắn (Summary)</label>
+                <input
+                  type="text"
+                  placeholder="Tóm tắt 1-2 câu ngắn để gửi thông báo đẩy nhanh cho người dân..."
+                  className="weather-form-input"
+                  value={formValues.summary}
+                  onChange={(e) =>
+                    setFormValues({ ...formValues, summary: e.target.value })
+                  }
+                />
+              </div>
+
+              <div className="weather-form-group">
+                <label className="weather-form-label">
+                  Nội dung chi tiết <span className="required">*</span>
+                </label>
+                <textarea
+                  required
+                  rows={5}
+                  placeholder="Chi tiết dự báo lượng mưa, mức nước sông, thời gian cao điểm và các hướng dẫn an toàn cho người dân..."
+                  className="weather-form-textarea"
+                  value={formValues.content}
+                  onChange={(e) =>
+                    setFormValues({ ...formValues, content: e.target.value })
+                  }
+                />
+              </div>
+
+              <div className="weather-form-row weather-form-row-3">
+                <div className="weather-form-group">
+                  <label className="weather-form-label">Nguồn cấp tin / Báo</label>
+                  <input
+                    type="text"
+                    placeholder="VD: Trung tâm DBKTTV Quốc gia..."
+                    className="weather-form-input"
+                    value={formValues.sourceName}
+                    onChange={(e) =>
+                      setFormValues({ ...formValues, sourceName: e.target.value })
+                    }
+                  />
+                </div>
+
+                <div className="weather-form-group">
+                  <label className="weather-form-label">URL Ảnh minh họa</label>
+                  <input
+                    type="url"
+                    placeholder="https://example.com/radar-map.jpg"
+                    className="weather-form-input"
+                    value={formValues.imageUrl}
+                    onChange={(e) =>
+                      setFormValues({ ...formValues, imageUrl: e.target.value })
+                    }
+                  />
+                </div>
+
+                <div className="weather-form-group">
+                  <label className="weather-form-label">Link bài viết gốc (nếu có)</label>
+                  <input
+                    type="url"
+                    placeholder="https://nchmf.gov.vn/kttv/..."
+                    className="weather-form-input"
+                    value={formValues.articleUrl}
+                    onChange={(e) =>
+                      setFormValues({ ...formValues, articleUrl: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+            </form>
+          ) : (
+          <div className="weather-modal-body">
               {/* Ảnh Hero lớn nếu có */}
               {(detailItem.imageUrl || detailItem.image_url) && (
                 <div className="weather-detail-hero">
@@ -1515,120 +1937,19 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                 <h4>NỘI DUNG TOÀN VĂN BẢN TIN:</h4>
                 <div className="weather-detail-content">{detailItem.content}</div>
               </div>
-            </div>
-
-            {/* Modal Footer: Thanh hành động kiểm duyệt của Admin */}
-            <div className="weather-modal-footer-review">
-              <div className="weather-modal-footer-left">
-                {(detailItem.articleUrl || detailItem.source_url) && (
-                  <a
-                    href={detailItem.articleUrl || detailItem.source_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn-secondary-weather"
-                    title="Mở tab mới xem bài gốc trên trang báo điện tử"
-                  >
-                    <ExternalLink size={15} />
-                    Xem bài báo gốc
-                  </a>
-                )}
-              </div>
-
-              <div className="weather-modal-footer-right">
-                {canManage && (
-                  <>
-                    <button
-                      className="btn-secondary-weather"
-                      onClick={() => {
-                        const it = detailItem;
-                        setDetailItem(null);
-                        handleOpenEditModal(it);
-                      }}
-                      title="Chỉnh sửa câu từ, địa bàn, độ khẩn cấp"
-                    >
-                      <Edit2 size={15} />
-                      Chỉnh sửa
-                    </button>
-
-                    {detailItem.status === 'pending' ? (
-                      <>
-                        <button
-                          className="btn-reject-weather"
-                          onClick={() => handleArchive(detailItem)}
-                          title="Từ chối và chuyển bản tin vào lưu trữ"
-                        >
-                          <Trash2 size={15} />
-                          Từ chối / Lưu trữ
-                        </button>
-
-                        <button
-                          className="btn-approve-primary"
-                          onClick={() => handleApprove(detailItem)}
-                          title="Phê duyệt bản tin và phát hành lên ứng dụng di động ngay lập tức"
-                        >
-                          <CheckCircle2 size={16} />
-                          Duyệt &amp; Phát hành ngay
-                        </button>
-                      </>
-                    ) : detailItem.status === 'ARCHIVED' || detailItem.status === 'rejected' ? (
-                      <>
-                        <button
-                          className="btn-secondary-weather"
-                          onClick={() => handleRevertToPending(detailItem)}
-                          title="Thu hồi bản tin về trạng thái chờ duyệt"
-                        >
-                          <RotateCcw size={15} />
-                          Thu hồi
-                        </button>
-                        <button
-                          className="btn-reject-weather"
-                          onClick={() => handleDeletePermanent(detailItem)}
-                          title="Xóa vĩnh viễn khỏi CSDL ngay"
-                        >
-                          <Trash2 size={15} />
-                          Xóa vĩnh viễn
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          className="btn-secondary-weather"
-                          onClick={() => handleRevertToPending(detailItem)}
-                          title="Thu hồi bản tin về trạng thái chờ duyệt"
-                        >
-                          <RotateCcw size={15} />
-                          Thu hồi
-                        </button>
-                        <button
-                          className="btn-reject-weather"
-                          onClick={() => handleArchive(detailItem)}
-                          title="Lưu trữ bản tin này"
-                        >
-                          <Trash2 size={15} />
-                          Lưu trữ
-                        </button>
-                      </>
-                    )}
-                  </>
-                )}
-
-                <button className="btn-secondary-weather" onClick={() => setDetailItem(null)}>
-                  Đóng
-                </button>
-              </div>
-            </div>
           </div>
-        </div>
-      )}
+          )
+        )}
+      </DetailSheet>
 
-      {/* 8. Modal: Tạo / Chỉnh sửa bản tin */}
-      {isFormOpen && (
+      {/* 8. Modal: Tạo bản tin thủ công (chỉnh sửa đã chuyển trực tiếp vào DetailSheet) */}
+      {isFormOpen && !editingItem && (
         <div className="weather-modal-backdrop" onClick={() => setIsFormOpen(false)}>
           <div className="weather-modal weather-modal-compact" onClick={(e) => e.stopPropagation()}>
             <div className="weather-modal-header">
               <h3>
                 <CloudSun size={19} color="#0284c7" />
-                {editingItem ? 'CHỈNH SỬA BẢN TIN THỜI TIẾT' : 'TẠO BẢN TIN THỜI TIẾT THỦ CÔNG'}
+                TẠO BẢN TIN THỜI TIẾT THỦ CÔNG
               </h3>
               <button
                 className="weather-modal-close"
@@ -1722,7 +2043,7 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                               areaId: matched ? matched._id : formValues.areaId || daNangProvinceId || undefined,
                             });
                           }}
-                          triggerStyle={{ width: '100%', background: '#ffffff', color: '#0f172a' }}
+                          triggerStyle={{ width: '100%', background: 'var(--dm-surface)', color: 'var(--dm-text-strong)' }}
                           options={areaOptions}
                         />
                       );
@@ -1773,7 +2094,7 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                       className="weather-form-input"
                       style={
                         isFuturePublishedDate(formValues.publishedAt)
-                          ? { borderColor: '#dc2626', background: '#fef2f2' }
+                          ? { borderColor: '#dc2626', background: 'var(--dm-red-bg)' }
                           : undefined
                       }
                       value={formValues.publishedAt || ''}
@@ -1786,7 +2107,7 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                       }}
                     />
                     {isFuturePublishedDate(formValues.publishedAt) ? (
-                      <small style={{ color: '#dc2626', fontWeight: 600, fontSize: '11.5px' }}>
+                      <small style={{ color: 'var(--dm-red-text)', fontWeight: 600, fontSize: '11.5px' }}>
                         Ngày đăng không được vượt quá hôm nay ({formatDate(todayDateMax)}).
                       </small>
                     ) : null}
@@ -1890,7 +2211,7 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
       {broadcastModalItem && (
         <div
           className="weather-modal-backdrop"
-          style={{ zIndex: 1200 }}
+          style={{ zIndex: 10000 }}
           onClick={() => !broadcasting && setBroadcastModalItem(null)}
         >
           <div
@@ -1898,40 +2219,38 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
             onClick={(e) => e.stopPropagation()}
             style={{ maxWidth: '680px', width: '92%' }}
           >
-            <div className="weather-modal-header" style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '14px' }}>
+            <div className="weather-modal-header" style={{ borderBottom: '1px solid var(--dm-border)', paddingBottom: '14px' }}>
               <div className="weather-modal-header-title">
                 <div
                   style={{
                     width: '38px',
                     height: '38px',
                     borderRadius: '10px',
-                    background:
-                      broadcastForm.priority === 'CRITICAL'
-                        ? '#fee2e2'
+                    background: broadcastForm.priority === 'CRITICAL'
+                        ? 'var(--dm-red-bg)'
                         : broadcastForm.priority === 'HIGH'
-                          ? '#ffedd5'
-                          : '#e0f2fe',
+                          ? 'var(--dm-orange-bg)'
+                          : 'var(--dm-blue-bg)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    color:
-                      broadcastForm.priority === 'CRITICAL'
-                        ? '#dc2626'
+                    color: broadcastForm.priority === 'CRITICAL'
+                        ? 'var(--dm-red-text)'
                         : broadcastForm.priority === 'HIGH'
-                          ? '#ea580c'
-                          : '#0284c7',
+                          ? 'var(--dm-orange-text)'
+                          : 'var(--dm-blue-text)',
                     flexShrink: 0,
                   }}
                 >
                   <BellRing size={20} />
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: 700, color: '#0f172a' }}>
+                  <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: 700, color: 'var(--dm-text-strong)' }}>
                     {broadcastModalItem.status === 'pending'
                       ? 'PHÊ DUYỆT & ĐĂNG THÔNG BÁO CHO NGƯỜI DÂN'
                       : 'ĐĂNG THÔNG BÁO BẢN TIN THỜI TIẾT'}
                   </h3>
-                  <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748b' }}>
+                  <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--dm-text-muted)' }}>
                     {broadcastModalItem.status === 'pending'
                       ? 'Kích hoạt bản tin công khai và gửi thông báo đẩy (Push Notification) đến ứng dụng di động'
                       : 'Gửi thông báo đẩy (Push Notification) về bản tin đã duyệt tới điện thoại người dân'}
@@ -1962,8 +2281,8 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
               {/* Thẻ tóm tắt thông tin bài viết gốc */}
               <div
                 style={{
-                  background: '#f8fafc',
-                  border: '1px solid #e2e8f0',
+                  background: 'var(--dm-surface-subtle)',
+                  border: '1px solid var(--dm-border)',
                   borderRadius: '10px',
                   padding: '12px 14px',
                   display: 'flex',
@@ -1980,7 +2299,7 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                       height: '70px',
                       borderRadius: '8px',
                       objectFit: 'cover',
-                      border: '1px solid #cbd5e1',
+                      border: '1px solid var(--dm-border-strong)',
                       flexShrink: 0,
                     }}
                     onError={(e) => {
@@ -1998,17 +2317,17 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                       {CATEGORY_MAP[broadcastModalItem.category]?.label || 'Tin thời tiết'}
                     </span>
                     {(broadcastModalItem.sourceName || broadcastModalItem.source_name) && (
-                      <span style={{ fontSize: '11.5px', color: '#64748b' }}>
+                      <span style={{ fontSize: '11.5px', color: 'var(--dm-text-muted)' }}>
                         Nguồn: <strong>{broadcastModalItem.sourceName || broadcastModalItem.source_name}</strong>
                       </span>
                     )}
                     {broadcastModalItem.area && (
-                      <span style={{ fontSize: '11.5px', color: '#0284c7' }}>
+                      <span style={{ fontSize: '11.5px', color: 'var(--dm-blue-text)' }}>
                         • {broadcastModalItem.area}
                       </span>
                     )}
                   </div>
-                  <h4 style={{ margin: 0, fontSize: '13px', fontWeight: 600, color: '#1e293b', lineHeight: 1.4 }}>
+                  <h4 style={{ margin: 0, fontSize: '13px', fontWeight: 600, color: 'var(--dm-text-body)', lineHeight: 1.4 }}>
                     {broadcastModalItem.title}
                   </h4>
                 </div>
@@ -2018,9 +2337,9 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
               <div className="weather-form-group" style={{ margin: 0 }}>
                 <label className="weather-form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span>
-                    Tiêu đề thông báo đẩy <span style={{ color: '#dc2626' }}>*</span>
+                    Tiêu đề thông báo đẩy <span style={{ color: 'var(--dm-red-text)' }}>*</span>
                   </span>
-                  <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 400 }}>
+                  <span style={{ fontSize: '11px', color: 'var(--dm-text-muted)', fontWeight: 400 }}>
                     Hiển thị trên thanh thông báo điện thoại
                   </span>
                 </label>
@@ -2031,16 +2350,16 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                   onChange={(e) => setBroadcastForm({ ...broadcastForm, title: e.target.value })}
                   placeholder="Nhập tiêu đề thông báo ngắn gọn, rõ ràng..."
                   disabled={broadcasting}
-                  style={{ fontWeight: 600, color: '#0f172a' }}
+                  style={{ fontWeight: 600, color: 'var(--dm-text-strong)' }}
                 />
               </div>
 
               <div className="weather-form-group" style={{ margin: 0 }}>
                 <label className="weather-form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span>
-                    Nội dung thông báo chi tiết <span style={{ color: '#dc2626' }}>*</span>
+                    Nội dung thông báo chi tiết <span style={{ color: 'var(--dm-red-text)' }}>*</span>
                   </span>
-                  <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 400 }}>
+                  <span style={{ fontSize: '11px', color: 'var(--dm-text-muted)', fontWeight: 400 }}>
                     Tóm tắt ngắn gọn để người dân nắm tình hình
                   </span>
                 </label>
@@ -2066,9 +2385,9 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                     style={{
                       padding: '10px 8px',
                       borderRadius: '8px',
-                      border: broadcastForm.priority === 'NORMAL' ? '2px solid #0284c7' : '1px solid #e2e8f0',
-                      background: broadcastForm.priority === 'NORMAL' ? '#f0f9ff' : '#ffffff',
-                      color: broadcastForm.priority === 'NORMAL' ? '#0284c7' : '#64748b',
+                      border: broadcastForm.priority === 'NORMAL' ? '2px solid #0284c7' : '1px solid var(--dm-border)',
+                      background: broadcastForm.priority === 'NORMAL' ? 'var(--dm-blue-bg)' : 'var(--dm-surface)',
+                      color: broadcastForm.priority === 'NORMAL' ? 'var(--dm-blue-text)' : 'var(--dm-text-muted)',
                       cursor: 'pointer',
                       display: 'flex',
                       flexDirection: 'column',
@@ -2078,7 +2397,7 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                     }}
                   >
                     <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Bình thường</span>
-                    <span style={{ fontSize: '11px', color: '#64748b' }}>Tin dự báo định kỳ</span>
+                    <span style={{ fontSize: '11px', color: 'var(--dm-text-muted)' }}>Tin dự báo định kỳ</span>
                   </button>
 
                   <button
@@ -2088,9 +2407,9 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                     style={{
                       padding: '10px 8px',
                       borderRadius: '8px',
-                      border: broadcastForm.priority === 'HIGH' ? '2px solid #ea580c' : '1px solid #e2e8f0',
-                      background: broadcastForm.priority === 'HIGH' ? '#fff7ed' : '#ffffff',
-                      color: broadcastForm.priority === 'HIGH' ? '#ea580c' : '#64748b',
+                      border: broadcastForm.priority === 'HIGH' ? '2px solid #ea580c' : '1px solid var(--dm-border)',
+                      background: broadcastForm.priority === 'HIGH' ? 'var(--dm-orange-bg)' : 'var(--dm-surface)',
+                      color: broadcastForm.priority === 'HIGH' ? 'var(--dm-orange-text)' : 'var(--dm-text-muted)',
                       cursor: 'pointer',
                       display: 'flex',
                       flexDirection: 'column',
@@ -2100,7 +2419,7 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                     }}
                   >
                     <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Quan trọng</span>
-                    <span style={{ fontSize: '11px', color: '#64748b' }}>Mưa to, ngập úng</span>
+                    <span style={{ fontSize: '11px', color: 'var(--dm-text-muted)' }}>Mưa to, ngập úng</span>
                   </button>
 
                   <button
@@ -2110,9 +2429,9 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                     style={{
                       padding: '10px 8px',
                       borderRadius: '8px',
-                      border: broadcastForm.priority === 'CRITICAL' ? '2px solid #dc2626' : '1px solid #e2e8f0',
-                      background: broadcastForm.priority === 'CRITICAL' ? '#fef2f2' : '#ffffff',
-                      color: broadcastForm.priority === 'CRITICAL' ? '#dc2626' : '#64748b',
+                      border: broadcastForm.priority === 'CRITICAL' ? '2px solid #dc2626' : '1px solid var(--dm-border)',
+                      background: broadcastForm.priority === 'CRITICAL' ? 'var(--dm-red-bg)' : 'var(--dm-surface)',
+                      color: broadcastForm.priority === 'CRITICAL' ? 'var(--dm-red-text)' : 'var(--dm-text-muted)',
                       cursor: 'pointer',
                       display: 'flex',
                       flexDirection: 'column',
@@ -2122,7 +2441,7 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                     }}
                   >
                     <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Khẩn cấp / Nguy hiểm</span>
-                    <span style={{ fontSize: '11px', color: '#64748b' }}>Bão lớn, lũ quét</span>
+                    <span style={{ fontSize: '11px', color: 'var(--dm-text-muted)' }}>Bão lớn, lũ quét</span>
                   </button>
                 </div>
               </div>
@@ -2146,8 +2465,8 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                   searchPlaceholder="Tìm nhanh Phường / Xã..."
                   triggerStyle={{
                     width: '100%',
-                    background: '#ffffff',
-                    color: '#0f172a',
+                    background: 'var(--dm-surface)',
+                    color: 'var(--dm-text-strong)',
                   }}
                   options={[
                     {
@@ -2157,7 +2476,7 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                     },
                     ...daNangWards.map((ward) => ({
                       value: ward._id,
-                      label: `${ward.name}${ward.code ? ` (${ward.code})` : ''}`,
+                      label: ward.name,
                       badgeText: ward.code || undefined,
                       keywords: `${ward.name} ${ward.code || ''}`,
                     })),
@@ -2168,15 +2487,15 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
               {/* Live Preview trên điện thoại (Nền trắng đồng bộ) */}
               <div
                 style={{
-                  background: '#ffffff',
-                  border: '1px solid #cbd5e1',
+                  background: 'var(--dm-surface)',
+                  border: '1px solid var(--dm-border-strong)',
                   borderRadius: '10px',
                   padding: '14px',
                   boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 600, color: '#334155' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--dm-text-secondary)' }}>
                     <Smartphone size={14} color="#0284c7" />
                     <span>Xem trước thông báo trên điện thoại người dân</span>
                   </div>
@@ -2186,24 +2505,21 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                       fontWeight: 700,
                       padding: '2px 8px',
                       borderRadius: '999px',
-                      background:
-                        broadcastForm.priority === 'CRITICAL'
-                          ? '#fef2f2'
+                      background: broadcastForm.priority === 'CRITICAL'
+                          ? 'var(--dm-red-bg)'
                           : broadcastForm.priority === 'HIGH'
-                            ? '#fff7ed'
-                            : '#f0f9ff',
-                      color:
-                        broadcastForm.priority === 'CRITICAL'
-                          ? '#dc2626'
+                            ? 'var(--dm-orange-bg)'
+                            : 'var(--dm-blue-bg)',
+                      color: broadcastForm.priority === 'CRITICAL'
+                          ? 'var(--dm-red-text)'
                           : broadcastForm.priority === 'HIGH'
-                            ? '#ea580c'
-                            : '#0284c7',
-                      border:
-                        broadcastForm.priority === 'CRITICAL'
-                          ? '1px solid #fecaca'
+                            ? 'var(--dm-orange-text)'
+                            : 'var(--dm-blue-text)',
+                      border: broadcastForm.priority === 'CRITICAL'
+                          ? '1px solid var(--dm-red-border)'
                           : broadcastForm.priority === 'HIGH'
-                            ? '1px solid #fed7aa'
-                            : '1px solid #bae6fd',
+                            ? '1px solid var(--dm-orange-border)'
+                            : '1px solid var(--dm-blue-border)',
                     }}
                   >
                     {broadcastForm.priority}
@@ -2211,27 +2527,27 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                 </div>
                 <div
                   style={{
-                    background: '#f8fafc',
+                    background: 'var(--dm-surface-subtle)',
                     borderRadius: '8px',
                     padding: '12px 14px',
-                    border: '1px solid #e2e8f0',
+                    border: '1px solid var(--dm-border)',
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#0284c7' }}>SOS THỜI TIẾT</span>
-                      <span style={{ fontSize: '11px', color: '#64748b' }}>• Vừa xong</span>
+                      <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--dm-blue-text)' }}>SOS THỜI TIẾT</span>
+                      <span style={{ fontSize: '11px', color: 'var(--dm-text-muted)' }}>• Vừa xong</span>
                     </div>
-                    <span style={{ fontSize: '11px', color: '#475569', fontWeight: 600 }}>
+                    <span style={{ fontSize: '11px', color: 'var(--dm-text-secondary)', fontWeight: 600 }}>
                       {broadcastForm.areaId === 'ALL'
                         ? daNangProvince?.name || 'Thành phố Đà Nẵng'
                         : areaById.get(broadcastForm.areaId)?.name || daNangProvince?.name || 'Thành phố Đà Nẵng'}
                     </span>
                   </div>
-                  <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a', marginBottom: '4px', lineHeight: 1.4 }}>
+                  <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--dm-text-strong)', marginBottom: '4px', lineHeight: 1.4 }}>
                     {broadcastForm.title || 'Tiêu đề thông báo...'}
                   </div>
-                  <div style={{ fontSize: '12.5px', color: '#334155', lineHeight: 1.5 }}>
+                  <div style={{ fontSize: '12.5px', color: 'var(--dm-text-secondary)', lineHeight: 1.5 }}>
                     {broadcastForm.content || 'Nội dung thông báo sẽ xuất hiện tại đây...'}
                   </div>
                 </div>
@@ -2241,7 +2557,7 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
             <div
               className="weather-modal-footer"
               style={{
-                borderTop: '1px solid #e2e8f0',
+                borderTop: '1px solid var(--dm-border)',
                 padding: '14px 20px',
                 display: 'flex',
                 justifyContent: 'space-between',
@@ -2258,7 +2574,7 @@ export const WeatherView: React.FC<WeatherViewProps> = ({ user }) => {
                     onClick={handleConfirmApproveOnly}
                     disabled={broadcasting}
                     title="Chỉ duyệt bài viết lên web/app, không gửi push notification làm phiền người dân"
-                    style={{ fontSize: '12.5px', color: '#16a34a', borderColor: '#bbf7d0', background: '#f0fdf4' }}
+                    style={{ fontSize: '12.5px', color: 'var(--dm-green-text)', borderColor: 'var(--dm-green-border)', background: 'var(--dm-green-bg)' }}
                   >
                     <CheckCircle2 size={15} />
                     <span>Chỉ duyệt bản tin (Không gửi thông báo)</span>

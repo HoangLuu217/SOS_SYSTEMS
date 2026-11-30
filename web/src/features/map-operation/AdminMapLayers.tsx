@@ -473,7 +473,7 @@ export const AdminMapContent = ({
   wardAreas,
   selectedWard,
   showWardBoundaries,
-  theme = 'light',
+  theme: _theme = 'light',
   sosList,
   selectedSos,
   onSelectSos,
@@ -605,14 +605,14 @@ export const AdminMapContent = ({
 
   return (
     <>
-      {/* Chỉ làm mờ phần đất liền bên ngoài ranh giới TP. Đà Nẵng (giữ nguyên biển Đông & Hoàng Sa sáng rõ) */}
+      {/* Chỉ làm mờ phần đất liền bên ngoài ranh giới TP. Đà Nẵng (giữ nguyên biển Đông & Hoàng Sa sáng rõ, đồng nhất cả chế độ sáng và tối) */}
       <Polygon
         positions={DANANG_EXTERIOR_LAND_MASK}
         interactive={false}
         pathOptions={{
           stroke: false,
-          fillColor: theme === 'dark' ? '#020617' : '#e2e8f0',
-          fillOpacity: theme === 'dark' ? 0.72 : 0.66,
+          fillColor: '#e2e8f0',
+          fillOpacity: 0.66,
         }}
       />
 
@@ -623,7 +623,7 @@ export const AdminMapContent = ({
           positions={line}
           interactive={false}
           pathOptions={{
-            color: theme === 'dark' ? '#38bdf8' : '#0369a1',
+            color: '#0369a1',
             weight: 2.6,
             opacity: 0.92,
             lineJoin: 'round',
@@ -663,7 +663,7 @@ export const AdminMapContent = ({
           key={ward.key}
           positions={ward.positions}
           pathOptions={{
-            color: theme === 'dark' ? '#7dd3fc' : '#60a5fa',
+            color: '#60a5fa',
             weight: 1.7,
             opacity: selectedWard ? 0.3 : 0.78,
             dashArray: '2, 5',
@@ -684,7 +684,7 @@ export const AdminMapContent = ({
           key={ward.key}
           positions={ward.positions}
           pathOptions={{
-            color: theme === 'dark' ? '#38bdf8' : '#1d4ed8',
+            color: '#1d4ed8',
             weight: 2.6,
             opacity: 0.94,
             dashArray: '3, 5',
@@ -895,38 +895,37 @@ export const AdminMapHud = ({
             top: 16,
             left: 16,
             zIndex: 1000,
-            background: 'rgba(255, 255, 255, 0.46)',
-            backdropFilter: 'blur(4px)',
-            WebkitBackdropFilter: 'blur(4px)',
-            border: '1px solid rgba(226, 232, 240, 0.65)',
-            boxShadow: '0 2px 8px rgba(15, 23, 42, 0.06)',
+            background: 'var(--card)',
+            border: '1px solid color-mix(in oklch, var(--foreground) 18%, var(--border))',
+            boxShadow: '0 4px 14px rgba(15, 23, 42, 0.16)',
             borderRadius: 10,
-            padding: '7px 12px',
+            padding: '8px 14px',
             display: 'inline-flex',
             alignItems: 'center',
             gap: 6,
             cursor: 'pointer',
-            fontWeight: 600,
-            fontSize: 12.5,
-            color: 'rgba(15, 23, 42, 0.52)',
-            opacity: 0.72,
-            transition: 'opacity 0.15s ease, background 0.15s ease, color 0.15s ease',
+            fontWeight: 700,
+            fontSize: 13,
+            color: 'var(--foreground)',
+            opacity: 1,
+            transition: 'transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease',
           }}
           onMouseEnter={(e) => {
-            e.currentTarget.style.opacity = '1';
-            e.currentTarget.style.background = 'rgba(255, 255, 255, 0.88)';
-            e.currentTarget.style.color = '#0f172a';
+            e.currentTarget.style.transform = 'translateY(-1px)';
+            e.currentTarget.style.borderColor = 'var(--primary)';
+            e.currentTarget.style.boxShadow = '0 6px 18px rgba(15, 23, 42, 0.22)';
           }}
           onMouseLeave={(e) => {
-            e.currentTarget.style.opacity = '0.72';
-            e.currentTarget.style.background = 'rgba(255, 255, 255, 0.46)';
-            e.currentTarget.style.color = 'rgba(15, 23, 42, 0.52)';
+            e.currentTarget.style.transform = 'translateY(0)';
+            e.currentTarget.style.borderColor =
+              'color-mix(in oklch, var(--foreground) 18%, var(--border))';
+            e.currentTarget.style.boxShadow = '0 4px 14px rgba(15, 23, 42, 0.16)';
           }}
         >
           <span>
             {selectedWard ? `Giám sát — ${selectedWard.name}` : 'Giám sát SOS'} ({totalInArea})
           </span>
-          <ChevronRight size={14} style={{ opacity: 0.75 }} />
+          <ChevronRight size={15} strokeWidth={2.4} />
         </button>
       ) : (
         <div

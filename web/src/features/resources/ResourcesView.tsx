@@ -10,7 +10,6 @@ import {
   AlertTriangle,
   Eye,
   Check,
-  CheckCircle2,
   MapPin,
   PlusCircle,
   Trash2,
@@ -31,7 +30,6 @@ import {
   FilterX,
   RotateCcw,
   Shield,
-  Loader2,
   Download,
 } from 'lucide-react';
 import type { VehicleItem, VehicleType, VehicleTerrainCapability, RescueTeamItem } from '@/types/dashboard';
@@ -58,11 +56,23 @@ import {
   type DispatchHistorySummary,
 } from '@/api/equipment.api';
 import { fetchSafeLocations } from '@/api/shelter.api';
+import { DetailSheet } from '@/components/common/DetailSheet';
+import { SyncLogoLoader } from '@/components/common/SyncLogoLoader';
 import { domainDService } from '@/services/domainDService';
 import { useAdministrativeFilter } from '@/hooks/useAdministrativeFilter';
 import { getSocket } from '@/services/socketService';
 import { toast } from '@/components/common/toast';
 import { SearchableSelect } from '@/components/common/SearchableSelect';
+import { DaNangAreaSelect } from '@/components/common/DaNangAreaSelect';
+import {
+  ExcelExportButton,
+  TableBulkActionBar,
+  TableRowCheckbox,
+  TableSelectAllCheckbox,
+  runBulkOperation,
+  useTableSelection,
+} from '@/components/common/TableBulkKit';
+import { exportTableToExcel } from '@/utils/tableExcelExport';
 import { exportSupplyDispatchVoucherPdf, formatActualRecipientDisplay } from './printSupplyDispatchVoucher';
 import {
   resolveProofImageSrc,
@@ -112,9 +122,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
   const [vehicles, setVehicles] = useState<VehicleItem[]>(propVehicles);
   const [rescueTeams, setRescueTeams] = useState<RescueTeamItem[]>(propTeams);
   const [equipments, setEquipments] = useState<EquipmentItem[]>([]);
-  const [equipmentsLoading, setEquipmentsLoading] = useState(false);
+  const [equipmentsLoading, setEquipmentsLoading] = useState(true);
   const [resourceTab, setResourceTab] = useState<'VEHICLES' | 'SUPPLIES' | 'CONSUMABLES'>('VEHICLES');
-  const [loading, setLoading] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(() => propVehicles.length === 0);
   const [refreshIndex, setRefreshIndex] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -322,7 +332,6 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
   const [dispatchHistoryTotal, setDispatchHistoryTotal] = useState<number>(0);
   const [dispatchHistoryTotalPages, setDispatchHistoryTotalPages] = useState<number>(1);
   const [selectedDispatchRecord, setSelectedDispatchRecord] = useState<DispatchHistoryRecord | null>(null);
-  const [isDispatchDrawerClosing, setIsDispatchDrawerClosing] = useState<boolean>(false);
   const [proofPreviewModal, setProofPreviewModal] = useState<{
     title: string;
     images: string[];
@@ -338,35 +347,18 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
   } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // State đóng Drawer chi tiết mượt mà (Slide-out animation)
-  const [isVehicleDrawerClosing, setIsVehicleDrawerClosing] = useState(false);
+  // Đóng Drawer chi tiết (Chronicle DetailSheet)
   const handleCloseVehicleDetail = useCallback(() => {
-    if (isVehicleDrawerClosing) return;
-    setIsVehicleDrawerClosing(true);
-    setTimeout(() => {
-      setSelectedVehicle(null);
-      setIsVehicleDrawerClosing(false);
-    }, 260);
-  }, [isVehicleDrawerClosing]);
+    setSelectedVehicle(null);
+  }, []);
 
-  const [isEquipmentDrawerClosing, setIsEquipmentDrawerClosing] = useState(false);
   const handleCloseEquipmentDetail = useCallback(() => {
-    if (isEquipmentDrawerClosing) return;
-    setIsEquipmentDrawerClosing(true);
-    setTimeout(() => {
-      setSelectedEquipment(null);
-      setIsEquipmentDrawerClosing(false);
-    }, 260);
-  }, [isEquipmentDrawerClosing]);
+    setSelectedEquipment(null);
+  }, []);
 
   const handleCloseDispatchDetail = useCallback(() => {
-    if (isDispatchDrawerClosing) return;
-    setIsDispatchDrawerClosing(true);
-    setTimeout(() => {
-      setSelectedDispatchRecord(null);
-      setIsDispatchDrawerClosing(false);
-    }, 260);
-  }, [isDispatchDrawerClosing]);
+    setSelectedDispatchRecord(null);
+  }, []);
 
   const handlePrintDispatchVoucher = useCallback(
     (rec: DispatchHistoryRecord) => {
@@ -382,35 +374,16 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
     [userAreaName, managedArea]
   );
 
-  // Hỗ trợ phím ESC để đóng Drawer mượt mà
+  // Hỗ trợ phím ESC để đóng modal xem ảnh trước khi đóng Drawer
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (proofPreviewModal) {
-          setProofPreviewModal(null);
-        } else if (selectedDispatchRecord && !isDispatchDrawerClosing) {
-          handleCloseDispatchDetail();
-        } else if (selectedVehicle && !isVehicleDrawerClosing) {
-          handleCloseVehicleDetail();
-        } else if (selectedEquipment && !isEquipmentDrawerClosing) {
-          handleCloseEquipmentDetail();
-        }
+      if (e.key === 'Escape' && proofPreviewModal) {
+        setProofPreviewModal(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [
-    proofPreviewModal,
-    selectedDispatchRecord,
-    isDispatchDrawerClosing,
-    handleCloseDispatchDetail,
-    selectedVehicle,
-    isVehicleDrawerClosing,
-    handleCloseVehicleDetail,
-    selectedEquipment,
-    isEquipmentDrawerClosing,
-    handleCloseEquipmentDetail,
-  ]);
+  }, [proofPreviewModal]);
 
   // Transfer / Assign Vehicle Modal State
   const [transferVehicleTarget, setTransferVehicleTarget] = useState<VehicleItem | null>(null);
@@ -978,9 +951,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
     setEditVehicleDescription(v.description || '');
   };
 
-  // Submit Edit Vehicle
-  const handleSaveEditVehicle = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Submit Edit Vehicle (works from both inline DetailSheet SaveBar and form submit)
+  const handleSaveEditVehicle = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!editVehicleTarget) return;
     if (!editVehiclePlate.trim()) {
       toast.warning('Vui lòng nhập biển số / định danh phương tiện');
@@ -1871,9 +1844,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
     setEditEqNote(eq.note || '');
   };
 
-  // Submit Edit Equipment
-  const handleSaveEditEquipment = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Submit Edit Equipment (works from both inline DetailSheet SaveBar and form submit)
+  const handleSaveEditEquipment = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!editEquipmentTarget) return;
 
     setEditEqQuantityTouched(true);
@@ -1991,11 +1964,213 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
     return filteredEquipments.slice(start, start + pageSize);
   }, [filteredEquipments, currentPage, pageSize]);
 
+  const vehicleSelection = useTableSelection(
+    paginatedVehicles.map((v) => v._id),
+    filteredVehicles.map((v) => v._id)
+  );
+  const dispatchSelection = useTableSelection(dispatchHistory.map((d) => d.id));
+
+  const selectedSupplySet = useMemo(() => new Set(selectedTableItemIds), [selectedTableItemIds]);
+  const allVisibleSuppliesSelected =
+    paginatedEquipments.length > 0 && paginatedEquipments.every((eq) => selectedSupplySet.has(eq._id));
+  const someVisibleSuppliesSelected =
+    paginatedEquipments.some((eq) => selectedSupplySet.has(eq._id)) && !allVisibleSuppliesSelected;
+  const selectedDepotEligibleCount = useMemo(() => {
+    return equipments.filter((eq) => {
+      const tId = typeof eq.teamId === 'object' && eq.teamId ? (eq.teamId as any)._id : eq.teamId;
+      return !tId && eq.quantity > 0 && selectedSupplySet.has(eq._id);
+    }).length;
+  }, [equipments, selectedSupplySet]);
+
+  const handleExportVehiclesExcel = (onlySelected = false) => {
+    const rows = onlySelected
+      ? filteredVehicles.filter((v) => vehicleSelection.selectedIds.has(v._id))
+      : filteredVehicles;
+    if (rows.length === 0) {
+      toast.warning('Không có phương tiện nào để xuất Excel.');
+      return;
+    }
+    exportTableToExcel({
+      title: 'DANH SÁCH PHƯƠNG TIỆN CỨU HỘ CƠ ĐỘNG',
+      subtitle: onlySelected ? `Xuất ${rows.length} phương tiện đã chọn` : `Tổng hợp ${rows.length} phương tiện`,
+      sheetName: 'Phuong tien',
+      fileNamePrefix: 'Danh_sach_phuong_tien',
+      columns: [
+        { header: 'STT', width: 6, align: 'center' },
+        { header: 'Biển số / Định danh', width: 20, align: 'center' },
+        { header: 'Loại phương tiện', width: 22 },
+        { header: 'Đội quản lý', width: 28 },
+        { header: 'Sức chở', width: 12, align: 'right' },
+        { header: 'Trạng thái', width: 18, align: 'center' },
+        { header: 'Mô tả', width: 32 },
+      ],
+      rows: rows.map((v, idx) => [
+        idx + 1,
+        v.plateNumber || '—',
+        getVehicleTypeLabel(v.type),
+        v.assignedTeam?.name || 'Kho Tổng dự trữ',
+        v.capacity || 0,
+        getVehicleStatusMeta(v.status).label,
+        v.description || '—',
+      ]),
+    });
+    toast.success(`Đã xuất Excel ${rows.length} phương tiện.`);
+  };
+
+  const handleExportEquipmentsExcel = (onlySelected = false) => {
+    const rows = onlySelected
+      ? filteredEquipments.filter((eq) => selectedSupplySet.has(eq._id))
+      : filteredEquipments;
+    if (rows.length === 0) {
+      toast.warning('Không có thiết bị / nhu yếu phẩm nào để xuất Excel.');
+      return;
+    }
+    exportTableToExcel({
+      title: 'DANH MỤC THIẾT BỊ & HÀNG CỨU TRỢ',
+      subtitle: onlySelected ? `Xuất ${rows.length} mặt hàng đã chọn` : `Tổng hợp ${rows.length} mặt hàng trong kho`,
+      sheetName: 'Thiet bi & Vat tu',
+      fileNamePrefix: 'Kho_thiet_bi_cuu_tro',
+      columns: [
+        { header: 'STT', width: 6, align: 'center' },
+        { header: 'Tên mặt hàng', width: 28 },
+        { header: 'Nhóm', width: 16, align: 'center' },
+        { header: 'Danh mục', width: 22 },
+        { header: 'Đơn vị quản lý', width: 26 },
+        { header: 'Số lượng tồn', width: 14, align: 'right' },
+        { header: 'Đơn vị tính', width: 12, align: 'center' },
+        { header: 'Mã lô / Serial', width: 18, align: 'center' },
+        { header: 'Tình trạng', width: 16, align: 'center' },
+      ],
+      rows: rows.map((eq, idx) => {
+        const teamObj = typeof eq.teamId === 'object' ? eq.teamId : null;
+        return [
+          idx + 1,
+          eq.name || '—',
+          eq.supplyType === 'CONSUMABLE' ? 'Nhu yếu phẩm' : 'Thiết bị dùng bền',
+          getEquipmentCategoryName(eq.category),
+          teamObj?.name || 'Kho Tổng dự trữ',
+          eq.quantity ?? 0,
+          eq.unit || 'cái',
+          eq.serialNumber || '—',
+          eq.status || 'AVAILABLE',
+        ];
+      }),
+    });
+    toast.success(`Đã xuất Excel ${rows.length} mặt hàng.`);
+  };
+
+  const handleExportDispatchHistoryExcel = (onlySelected = false) => {
+    const rows = onlySelected
+      ? dispatchHistory.filter((rec) => dispatchSelection.selectedIds.has(rec.id))
+      : dispatchHistory;
+    if (rows.length === 0) {
+      toast.warning('Không có phiếu xuất kho nào để xuất Excel.');
+      return;
+    }
+    exportTableToExcel({
+      title: 'LỊCH SỬ PHIẾU XUẤT KHO & ĐIỀU PHỐI TIẾP TẾ',
+      subtitle: onlySelected ? `Xuất ${rows.length} phiếu đã chọn` : `Tổng hợp ${rows.length} phiếu xuất kho`,
+      sheetName: 'Lich su xuat kho',
+      fileNamePrefix: 'Lich_su_xuat_kho',
+      columns: [
+        { header: 'STT', width: 6, align: 'center' },
+        { header: 'Mã phiếu', width: 18, align: 'center' },
+        { header: 'Hình thức', width: 18, align: 'center' },
+        { header: 'Điểm / Đơn vị tiếp nhận', width: 32 },
+        { header: 'Số mặt hàng', width: 13, align: 'right' },
+        { header: 'Trạng thái', width: 18, align: 'center' },
+        { header: 'Thời gian tạo', width: 20, align: 'center' },
+      ],
+      rows: rows.map((rec, idx) => [
+        idx + 1,
+        rec.dispatchCode || rec.id.slice(-6).toUpperCase(),
+        rec.mode === 'DIRECT' ? 'Xuất trực tiếp' : 'Giao đội cứu hộ',
+        rec.destination || rec.recipientName || '—',
+        Array.isArray(rec.items) ? rec.items.length : 0,
+        rec.status || '—',
+        rec.createdAt ? new Date(rec.createdAt).toLocaleString('vi-VN') : '—',
+      ]),
+    });
+    toast.success(`Đã xuất Excel ${rows.length} phiếu xuất kho.`);
+  };
+
+  const handleExportActiveResourceTab = () => {
+    if (resourceTab === 'VEHICLES') {
+      handleExportVehiclesExcel(false);
+    } else if (equipmentViewMode === 'DISPATCH_HISTORY') {
+      handleExportDispatchHistoryExcel(false);
+    } else {
+      handleExportEquipmentsExcel(false);
+    }
+  };
+
+  const handleBulkCloseVehicles = async () => {
+    const ids = Array.from(vehicleSelection.selectedIds);
+    const { succeeded, failed } = await runBulkOperation(ids, (id) =>
+      updateVehicle(id, { status: 'INACTIVE' })
+    );
+    if (succeeded.length > 0) {
+      toast.success(`Đã chuyển ${succeeded.length} phương tiện sang trạng thái Ngừng hoạt động.`);
+    }
+    if (failed.length > 0) {
+      toast.error(`Không thể cập nhật ${failed.length} phương tiện: ${failed[0].error}`);
+    }
+    vehicleSelection.clearSelection();
+    refreshData();
+  };
+
+  const handleBulkDeleteVehicles = async () => {
+    const ids = Array.from(vehicleSelection.selectedIds);
+    const { succeeded, failed } = await runBulkOperation(ids, (id) => deleteVehicle(id));
+    if (succeeded.length > 0) {
+      if (selectedVehicle && succeeded.includes(selectedVehicle._id)) {
+        setSelectedVehicle(null);
+      }
+      toast.success(`Đã xóa ${succeeded.length} phương tiện.`);
+    }
+    if (failed.length > 0) {
+      toast.error(`Không thể xóa ${failed.length} phương tiện: ${failed[0].error}`);
+    }
+    vehicleSelection.clearSelection();
+    refreshData();
+  };
+
+  const handleBulkCloseEquipments = async () => {
+    const ids = [...selectedTableItemIds];
+    const { succeeded, failed } = await runBulkOperation(ids, (id) =>
+      updateEquipmentStatus(id, 'MAINTENANCE')
+    );
+    if (succeeded.length > 0) {
+      toast.success(`Đã chuyển ${succeeded.length} mặt hàng sang Bảo trì / Tạm ngừng.`);
+    }
+    if (failed.length > 0) {
+      toast.error(`Không thể cập nhật ${failed.length} mặt hàng: ${failed[0].error}`);
+    }
+    setSelectedTableItemIds([]);
+    refreshData();
+  };
+
+  const handleBulkDeleteEquipments = async () => {
+    const ids = [...selectedTableItemIds];
+    const { succeeded, failed } = await runBulkOperation(ids, (id) => deleteEquipment(id));
+    if (succeeded.length > 0) {
+      if (selectedEquipment && succeeded.includes(selectedEquipment._id)) {
+        setSelectedEquipment(null);
+      }
+      toast.success(`Đã xóa ${succeeded.length} mặt hàng.`);
+    }
+    if (failed.length > 0) {
+      toast.error(`Không thể xóa ${failed.length} mặt hàng: ${failed[0].error}`);
+    }
+    setSelectedTableItemIds([]);
+    refreshData();
+  };
+
   const renderVehicleStatusBadge = (status?: string) => {
     const s = (status || 'READY').toUpperCase();
     if (s === 'READY' || s === 'AVAILABLE') {
       return (
-        <span className="ra-status-badge verified" style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0' }}>
+        <span className="ra-status-badge verified" style={{ background: 'var(--dm-green-bg)', color: 'var(--dm-green-text)', border: '1px solid var(--dm-green-border)' }}>
           <span className="live-dot" style={{ width: 6, height: 6, background: '#10b981', borderRadius: '50%' }} />
           Sẵn sàng
         </span>
@@ -2003,7 +2178,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
     }
     if (s === 'IN_USE' || s === 'ASSIGNED' || s === 'ON_MISSION') {
       return (
-        <span className="ra-status-badge in-review" style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}>
+        <span className="ra-status-badge in-review" style={{ background: 'var(--dm-blue-bg)', color: 'var(--dm-blue-text)', border: '1px solid var(--dm-blue-border)' }}>
           <span className="live-dot" style={{ width: 6, height: 6, background: '#3b82f6', borderRadius: '50%' }} />
           Đang sử dụng
         </span>
@@ -2011,7 +2186,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
     }
     if (s === 'MAINTENANCE') {
       return (
-        <span className="ra-status-badge pending" style={{ background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a' }}>
+        <span className="ra-status-badge pending" style={{ background: 'var(--dm-amber-bg)', color: 'var(--dm-amber-text)', border: '1px solid var(--dm-amber-border)' }}>
           <span className="live-dot" style={{ width: 6, height: 6, background: '#f59e0b', borderRadius: '50%' }} />
           Bảo trì
         </span>
@@ -2019,14 +2194,14 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
     }
     if (s === 'DAMAGED' || s === 'BROKEN') {
       return (
-        <span className="ra-status-badge rejected" style={{ background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' }}>
+        <span className="ra-status-badge rejected" style={{ background: 'var(--dm-red-bg)', color: 'var(--dm-red-text)', border: '1px solid var(--dm-red-border)' }}>
           <span className="live-dot" style={{ width: 6, height: 6, background: '#ef4444', borderRadius: '50%' }} />
           Hỏng hóc
         </span>
       );
     }
     return (
-      <span className="ra-status-badge rejected" style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1' }}>
+      <span className="ra-status-badge rejected" style={{ background: 'var(--dm-surface-muted)', color: 'var(--dm-text-secondary)', border: '1px solid var(--dm-border-strong)' }}>
         <span className="live-dot" style={{ width: 6, height: 6, background: '#94a3b8', borderRadius: '50%' }} />
         Ngừng hoạt động
       </span>
@@ -2047,7 +2222,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
       const s = (eq.status || 'AVAILABLE').toUpperCase();
       if (s === 'AVAILABLE' || s === 'READY') {
         return (
-          <span className="ra-status-badge verified" style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0' }}>
+          <span className="ra-status-badge verified" style={{ background: 'var(--dm-green-bg)', color: 'var(--dm-green-text)', border: '1px solid var(--dm-green-border)' }}>
             <span className="live-dot" style={{ width: 6, height: 6, background: '#10b981', borderRadius: '50%' }} />
             Sẵn sàng
           </span>
@@ -2055,7 +2230,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
       }
       if (s === 'IN_USE' || s === 'ASSIGNED' || s === 'BORROWED') {
         return (
-          <span className="ra-status-badge in-review" style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}>
+          <span className="ra-status-badge in-review" style={{ background: 'var(--dm-blue-bg)', color: 'var(--dm-blue-text)', border: '1px solid var(--dm-blue-border)' }}>
             <span className="live-dot" style={{ width: 6, height: 6, background: '#3b82f6', borderRadius: '50%' }} />
             Đang sử dụng
           </span>
@@ -2063,7 +2238,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
       }
       if (s === 'MAINTENANCE') {
         return (
-          <span className="ra-status-badge pending" style={{ background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a' }}>
+          <span className="ra-status-badge pending" style={{ background: 'var(--dm-amber-bg)', color: 'var(--dm-amber-text)', border: '1px solid var(--dm-amber-border)' }}>
             <span className="live-dot" style={{ width: 6, height: 6, background: '#f59e0b', borderRadius: '50%' }} />
             Bảo trì
           </span>
@@ -2071,7 +2246,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
       }
       if (s === 'DAMAGED' || s === 'BROKEN' || s === 'LOST') {
         return (
-          <span className="ra-status-badge rejected" style={{ background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' }}>
+          <span className="ra-status-badge rejected" style={{ background: 'var(--dm-red-bg)', color: 'var(--dm-red-text)', border: '1px solid var(--dm-red-border)' }}>
             <span className="live-dot" style={{ width: 6, height: 6, background: '#ef4444', borderRadius: '50%' }} />
             Hỏng hóc
           </span>
@@ -2079,7 +2254,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
       }
       if (s === 'EXPIRED') {
         return (
-          <span className="ra-status-badge rejected" style={{ background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' }}>
+          <span className="ra-status-badge rejected" style={{ background: 'var(--dm-red-bg)', color: 'var(--dm-red-text)', border: '1px solid var(--dm-red-border)' }}>
             <span className="live-dot" style={{ width: 6, height: 6, background: '#ef4444', borderRadius: '50%' }} />
             Hết hạn
           </span>
@@ -2087,14 +2262,14 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
       }
       if (s === 'OUT_OF_STOCK') {
         return (
-          <span className="ra-status-badge rejected" style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1' }}>
+          <span className="ra-status-badge rejected" style={{ background: 'var(--dm-surface-muted)', color: 'var(--dm-text-secondary)', border: '1px solid var(--dm-border-strong)' }}>
             <span className="live-dot" style={{ width: 6, height: 6, background: '#94a3b8', borderRadius: '50%' }} />
             Hết tồn kho
           </span>
         );
       }
       return (
-        <span className="ra-status-badge rejected" style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1' }}>
+        <span className="ra-status-badge rejected" style={{ background: 'var(--dm-surface-muted)', color: 'var(--dm-text-secondary)', border: '1px solid var(--dm-border-strong)' }}>
           <span className="live-dot" style={{ width: 6, height: 6, background: '#94a3b8', borderRadius: '50%' }} />
           {s === 'INACTIVE' ? 'Ngừng sử dụng' : eq.status}
         </span>
@@ -2105,14 +2280,14 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
     const isAvailable = (eq.quantity ?? 0) > 0 && eq.status !== 'EXPIRED';
     if (isAvailable) {
       return (
-        <span className="ra-status-badge verified" style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0' }}>
+        <span className="ra-status-badge verified" style={{ background: 'var(--dm-green-bg)', color: 'var(--dm-green-text)', border: '1px solid var(--dm-green-border)' }}>
           <span className="live-dot" style={{ width: 6, height: 6, background: '#10b981', borderRadius: '50%' }} />
           Khả dụng
         </span>
       );
     }
     return (
-      <span className="ra-status-badge rejected" style={{ background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' }}>
+      <span className="ra-status-badge rejected" style={{ background: 'var(--dm-red-bg)', color: 'var(--dm-red-text)', border: '1px solid var(--dm-red-border)' }}>
         <span className="live-dot" style={{ width: 6, height: 6, background: '#ef4444', borderRadius: '50%' }} />
         {eq.status === 'EXPIRED' ? 'Hết hạn' : 'Hết hàng'}
       </span>
@@ -2188,40 +2363,18 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
 
   const renderAdminAreaSelects = (onResetTeamFilter: () => void) => {
     if (!isAdmin) return null;
-    const activeStyle = (active: boolean) => ({
-      borderColor: active ? '#0284c7' : undefined,
-      background: active ? '#f0f9ff' : undefined,
-      color: active ? '#0369a1' : undefined,
-    });
 
     return (
-      <SearchableSelect
+      <DaNangAreaSelect
         className="ra-filter-select"
-        ariaLabel="Lọc theo địa bàn Đà Nẵng"
-        title="Lọc theo Quận / Huyện / Xã / Phường tại Đà Nẵng"
-        searchPlaceholder="Tìm nhanh địa bàn Đà Nẵng..."
+        wards={wards}
+        loading={wardsLoading}
         value={selectedAreaId}
         onChange={(val) => {
           setSelectedAreaId(val);
           onResetTeamFilter();
           setCurrentPage(1);
         }}
-        triggerStyle={{ minWidth: 210, fontWeight: 700, ...activeStyle(selectedAreaId !== 'ALL') }}
-        options={[
-          {
-            value: 'ALL',
-            label: wardsLoading
-              ? '⏳ Đang tải địa bàn Đà Nẵng...'
-              : `📍 Tất cả địa bàn Đà Nẵng (${wards.length})`,
-            keywords: 'tat ca dia ban da nang',
-          },
-          ...wards.map((ward) => ({
-            value: ward.id,
-            label: `${ward.type === 'DISTRICT' ? '🏛️' : '📍'} ${ward.name}${ward.code ? ` (${ward.code})` : ''}`,
-            badgeText: ward.code || undefined,
-            keywords: `${ward.name} ${ward.code || ''}`,
-          })),
-        ]}
       />
     );
   };
@@ -2242,47 +2395,47 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                 </div>
                 <div className="resources-context-text">
                   <div className="resources-context-title-row">
-                    <h2 className="resources-context-title">Kho Phương tiện cơ động</h2>
+                    <h2 className="resources-context-title">Phương tiện cơ động</h2>
                     <span className="resources-context-stat vehicles">
-                      {rawVehicles.length} phương tiện
+                      {rawVehicles.length} xe / tàu
                     </span>
                   </div>
                   <p className="resources-context-desc">
-                    Ca-nô, xuồng máy vượt lũ, xe cứu thương và phương tiện cơ động đường bộ
+                    Ca-nô, xuồng máy, xe cứu thương và xe chuyên dụng
                   </p>
                 </div>
               </>
             ) : equipmentViewMode === 'DISPATCH_HISTORY' ? (
               <>
-                <div className="resources-context-icon supplies" style={{ background: '#ecfdf5', color: '#16a34a' }}>
+                <div className="resources-context-icon supplies" style={{ background: 'var(--dm-green-bg)', color: 'var(--dm-green-text)' }}>
                   <History size={18} />
                 </div>
                 <div className="resources-context-text">
                   <div className="resources-context-title-row">
-                    <h2 className="resources-context-title">Lịch sử Phiếu Xuất Kho &amp; Lệnh Điều Phối</h2>
-                    <span className="resources-context-stat supplies" style={{ background: '#dcfce7', color: '#15803d' }}>
-                      {dispatchHistorySummary.total} phiếu xuất cấp
+                    <h2 className="resources-context-title">Lịch sử xuất kho</h2>
+                    <span className="resources-context-stat supplies" style={{ background: 'var(--dm-green-bg)', color: 'var(--dm-green-text)' }}>
+                      {dispatchHistorySummary.total} phiếu
                     </span>
                   </div>
                   <p className="resources-context-desc">
-                    Theo dõi trạng thái tiếp tế, chứng từ bàn giao tại hiện trường và tự động hoàn kho khi Leader từ chối
+                    Theo dõi bàn giao hiện trường và hoàn kho tự động
                   </p>
                 </div>
               </>
             ) : (
               <>
-                <div className="resources-context-icon supplies" style={{ background: '#ecfdf5', color: '#16a34a' }}>
+                <div className="resources-context-icon supplies" style={{ background: 'var(--dm-green-bg)', color: 'var(--dm-green-text)' }}>
                   <Package size={18} />
                 </div>
                 <div className="resources-context-text">
                   <div className="resources-context-title-row">
-                    <h2 className="resources-context-title">Kho Thiết bị &amp; Hàng cứu trợ</h2>
-                    <span className="resources-context-stat supplies" style={{ background: '#dcfce7', color: '#15803d' }}>
+                    <h2 className="resources-context-title">Thiết bị &amp; Cứu trợ</h2>
+                    <span className="resources-context-stat supplies" style={{ background: 'var(--dm-green-bg)', color: 'var(--dm-green-text)' }}>
                       {equipments.length} mặt hàng
                     </span>
                   </div>
                   <p className="resources-context-desc">
-                    Áo phao, bộ đàm, đèn pin dã chiến, máy phát điện, lương thực, nước sạch và thuốc men cứu trợ
+                    Áo phao, bộ đàm, đèn pin, lương thực, nước sạch và thuốc men
                   </p>
                 </div>
               </>
@@ -2292,6 +2445,18 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
 
           {/* Phía phải Header: Toàn bộ nút hành động cấp kho */}
           <div className="resources-card-header-actions">
+            <ExcelExportButton
+              onClick={handleExportActiveResourceTab}
+              disabled={
+                resourceTab === 'VEHICLES'
+                  ? filteredVehicles.length === 0
+                  : equipmentViewMode === 'DISPATCH_HISTORY'
+                    ? dispatchHistory.length === 0
+                    : filteredEquipments.length === 0
+              }
+              title="Xuất dữ liệu tab hiện tại ra file Excel (.xlsx)"
+            />
+
             <button
               className="ra-refresh-btn"
               onClick={() => {
@@ -2318,9 +2483,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                 style={
                   equipmentViewMode === 'DISPATCH_HISTORY'
                     ? {
-                      borderColor: '#86efac',
-                      background: '#ecfdf5',
-                      color: '#15803d',
+                      borderColor: 'var(--dm-green-border)',
+                      background: 'var(--dm-green-bg)',
+                      color: 'var(--dm-green-text)',
                       fontWeight: 700,
                     }
                     : undefined
@@ -2336,9 +2501,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                 {equipmentViewMode === 'INVENTORY' && dispatchHistorySummary.rejectedCount > 0 && (
                   <span
                     style={{
-                      background: '#fef2f2',
-                      color: '#dc2626',
-                      border: '1px solid #fecaca',
+                      background: 'var(--dm-red-bg)',
+                      color: 'var(--dm-red-text)',
+                      border: '1px solid var(--dm-red-border)',
                       borderRadius: 999,
                       padding: '0px 6px',
                       fontSize: 11,
@@ -2371,10 +2536,6 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   setIsCreateVehicleOpen(true);
                 }}
                 style={{
-                  background: '#0284c7',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: 8,
                   padding: '7px 14px',
                   fontWeight: 600,
                   fontSize: 13,
@@ -2395,9 +2556,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   type="button"
                   className="coordination-action-btn outline"
                   style={{
-                    borderColor: selectedTableItemIds.length > 0 ? '#15803d' : '#86efac',
-                    color: selectedTableItemIds.length > 0 ? '#ffffff' : '#15803d',
-                    background: selectedTableItemIds.length > 0 ? '#15803d' : '#f0fdf4',
+                    borderColor: selectedTableItemIds.length > 0 ? '#15803d' : 'var(--dm-green-border)',
+                    color: selectedTableItemIds.length > 0 ? '#ffffff' : 'var(--dm-green-text)',
+                    background: selectedTableItemIds.length > 0 ? '#15803d' : 'var(--dm-green-bg)',
                     borderRadius: 8,
                     padding: '7px 14px',
                     height: 'auto',
@@ -2489,7 +2650,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     }).length;
                     return (
                       <option key={team._id} value={team._id}>
-                        📍 {team.name} ({count} xe)
+                        {team.name} ({count} xe)
                       </option>
                     );
                   })}
@@ -2562,9 +2723,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       padding: '7px 12px',
                       fontSize: 12.5,
                       fontWeight: 600,
-                      color: '#dc2626',
-                      background: '#fef2f2',
-                      border: '1px solid #fecaca',
+                      color: 'var(--dm-red-text)',
+                      background: 'var(--dm-red-bg)',
+                      border: '1px solid var(--dm-red-border)',
                       borderRadius: 8,
                       cursor: 'pointer',
                       whiteSpace: 'nowrap',
@@ -2582,11 +2743,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
             {/* BẢNG PHƯƠNG TIỆN */}
             <div className="ra-table-wrap">
               {loading && filteredVehicles.length === 0 ? (
-                <div style={{ padding: '20px 0' }}>
-                  <div className="ra-skeleton-row" />
-                  <div className="ra-skeleton-row" />
-                  <div className="ra-skeleton-row" />
-                </div>
+                <SyncLogoLoader size="md" message="Đang tải danh sách phương tiện cứu hộ..." />
               ) : filteredVehicles.length === 0 ? (
                 (() => {
                   const isSpecificTeam = vehicleTeamFilter !== 'ALL' && vehicleTeamFilter !== 'UNASSIGNED';
@@ -2600,21 +2757,21 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             width: 64,
                             height: 64,
                             borderRadius: '50%',
-                            background: '#eff6ff',
-                            color: '#0284c7',
+                            background: 'var(--dm-blue-bg)',
+                            color: 'var(--dm-blue-text)',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
                             margin: '0 auto 16px',
-                            border: '1px solid #bae6fd',
+                            border: '1px solid var(--dm-blue-border)',
                           }}
                         >
                           <Truck size={32} />
                         </div>
-                        <h3 className="ra-state-title" style={{ fontSize: 17, fontWeight: 800, color: '#0f172a', marginBottom: 8 }}>
+                        <h3 className="ra-state-title" style={{ fontSize: 17, fontWeight: 800, color: 'var(--dm-text-strong)', marginBottom: 8 }}>
                           {filteredTeamObj.name} chưa có phương tiện
                         </h3>
-                        <p className="ra-state-desc" style={{ fontSize: 13.5, color: '#64748b', lineHeight: 1.6, marginBottom: 20 }}>
+                        <p className="ra-state-desc" style={{ fontSize: 13.5, color: 'var(--dm-text-muted)', lineHeight: 1.6, marginBottom: 20 }}>
                           Đội cứu hộ này hiện chưa được biên chế phương tiện tác chiến nào. Bạn có thể cấp ngay phương tiện sẵn có từ Kho Tổng hoặc đăng ký mới cho đội.
                         </p>
                         <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
@@ -2666,15 +2823,38 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   );
                 })()
               ) : (
+                <>
+                <TableBulkActionBar
+                  selectedCount={vehicleSelection.selectedCount}
+                  totalFilteredCount={filteredVehicles.length}
+                  unitLabel="phương tiện"
+                  onSelectAllFiltered={vehicleSelection.selectAllFiltered}
+                  onClearSelection={vehicleSelection.clearSelection}
+                  onExportSelected={() => handleExportVehiclesExcel(true)}
+                  onCloseSelected={handleBulkCloseVehicles}
+                  closeLabel="Ngừng hoạt động"
+                  closeConfirmTitle={`Ngừng hoạt động ${vehicleSelection.selectedCount} phương tiện?`}
+                  closeConfirmDesc="Các phương tiện đã chọn sẽ chuyển sang trạng thái Ngừng hoạt động và không được điều phối."
+                  onDeleteSelected={handleBulkDeleteVehicles}
+                  deleteLabel="Xóa đã chọn"
+                />
                 <table className="ra-table">
                   <thead>
                     <tr>
-                      <th style={{ width: '17%' }}>BIỂN SỐ &amp; ĐỊNH DANH</th>
-                      <th style={{ width: '18%' }}>LOẠI PHƯƠNG TIỆN</th>
-                      <th style={{ width: '25%' }}>ĐỘI QUẢN LÝ</th>
-                      <th style={{ width: '15%' }}>SỨC CHỞ / TẢI TRỌNG</th>
-                      <th style={{ width: '15%' }}>TRẠNG THÁI</th>
-                      <th style={{ width: '10%', textAlign: 'center' }}>THAO TÁC</th>
+                      <th className="sos-checkbox-col">
+                        <TableSelectAllCheckbox
+                          checked={vehicleSelection.allVisibleSelected}
+                          indeterminate={vehicleSelection.someVisibleSelected}
+                          disabled={paginatedVehicles.length === 0}
+                          onChange={vehicleSelection.toggleSelectVisible}
+                        />
+                      </th>
+                      <th style={{ width: '17%' }}>Biển số &amp; định danh</th>
+                      <th style={{ width: '18%' }}>Loại phương tiện</th>
+                      <th style={{ width: '25%' }}>Đội quản lý</th>
+                      <th style={{ width: '15%' }}>Sức chở / tải trọng</th>
+                      <th style={{ width: '15%' }}>Trạng thái</th>
+                      <th style={{ width: '10%', textAlign: 'center' }}>Thao tác</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -2695,19 +2875,25 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           style={{ cursor: 'pointer' }}
                           title="Bấm để xem hồ sơ kỹ thuật chi tiết phương tiện"
                         >
+                          <td className="sos-checkbox-col" onClick={(e) => e.stopPropagation()}>
+                            <TableRowCheckbox
+                              checked={vehicleSelection.isSelected(v._id)}
+                              onChange={() => vehicleSelection.toggleRow(v._id)}
+                              ariaLabel={`Chọn phương tiện ${v.plateNumber}`}
+                            />
+                          </td>
                           {/* Cột 1: Biển số & định danh */}
                           <td>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <span style={{
-                                fontFamily: 'monospace',
-                                fontWeight: 800,
-                                fontSize: 13.5,
-                                color: '#0f172a',
-                                background: '#f8fafc',
-                                padding: '3px 8px',
-                                borderRadius: 6,
-                                border: '1px solid #cbd5e1'
-                              }}>
+                              <span
+                                className="ch-tbl-mono"
+                                style={{
+                                  background: 'var(--dm-surface-subtle)',
+                                  padding: '3px 8px',
+                                  borderRadius: 6,
+                                  border: '1px solid var(--border)',
+                                }}
+                              >
                                 {v.plateNumber}
                               </span>
                             </div>
@@ -2720,15 +2906,16 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                 width: 28,
                                 height: 28,
                                 borderRadius: 6,
-                                background: '#eff6ff',
-                                color: '#0284c7',
+                                background: 'var(--dm-surface-subtle)',
+                                color: 'var(--muted-foreground)',
                                 display: 'inline-flex',
                                 alignItems: 'center',
-                                justifyContent: 'center'
+                                justifyContent: 'center',
+                                flexShrink: 0,
                               }}>
                                 {getVehicleIcon(v.type, 15)}
                               </span>
-                              <span style={{ fontWeight: 600, color: '#0f172a', fontSize: 13 }}>
+                              <span className="ch-tbl-body" style={{ fontWeight: 500, color: 'var(--foreground)' }}>
                                 {typeLabel}
                               </span>
                             </div>
@@ -2736,16 +2923,15 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
 
                           {/* Cột 3: Đội quản lý */}
                           <td>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                              <span style={{
-                                fontWeight: 700,
-                                fontSize: 13,
-                                color: isUnassigned ? '#d97706' : '#0f172a'
-                              }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                              <span
+                                className={isUnassigned ? 'ch-tbl-body' : 'ch-tbl-primary'}
+                                style={isUnassigned ? { color: 'var(--dm-amber-text)', fontWeight: 500 } : undefined}
+                              >
                                 {teamName}
                               </span>
-                              <span style={{ fontSize: 11.5, color: '#64748b', display: 'flex', alignItems: 'center', gap: 4 }}>
-                                <MapPin size={11} color="#0284c7" />
+                              <span className="ch-tbl-meta" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                <MapPin size={12} style={{ color: 'var(--muted-foreground)', flexShrink: 0 }} />
                                 {areaName}
                               </span>
                             </div>
@@ -2754,10 +2940,10 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           {/* Cột 4: Sức chở / tải trọng */}
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              <span style={{ fontWeight: 700, color: '#0284c7', fontSize: 13 }}>
-                                {v.capacity} Người / Cứu hộ
+                              <span className="ch-tbl-body" style={{ fontWeight: 500, color: 'var(--foreground)', fontVariantNumeric: 'tabular-nums' }}>
+                                {v.capacity} người / cứu hộ
                               </span>
-                              <span style={{ fontSize: 11, color: '#64748b' }}>
+                              <span className="ch-tbl-meta">
                                 {v.type === 'BOAT' ? 'Động cơ thủy 60HP' : 'Dẫn động 4x4 vượt lũ'}
                               </span>
                             </div>
@@ -2785,6 +2971,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     })}
                   </tbody>
                 </table>
+                </>
               )}
             </div>
 
@@ -2855,7 +3042,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         transform: 'translateY(-50%)',
                         background: 'none',
                         border: 'none',
-                        color: '#64748b',
+                        color: 'var(--dm-text-muted)',
                         cursor: 'pointer',
                       }}
                       title="Xóa từ khóa"
@@ -2888,13 +3075,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
             {/* BẢNG LỊCH SỬ XUẤT KHO & ĐIỀU PHỐI (CHUẨN DENSITY & TYPOGRAPHY KHO TỒN) */}
             <div className="ra-table-wrap">
               {dispatchHistoryLoading && dispatchHistory.length === 0 ? (
-                <div className="ra-state-container">
-                  <div className="ra-state-icon">
-                    <Loader2 size={28} className="spin" />
-                  </div>
-                  <h3 className="ra-state-title">Đang đồng bộ lịch sử xuất cấp</h3>
-                  <p className="ra-state-desc">Vui lòng chờ trong giây lát...</p>
-                </div>
+                <SyncLogoLoader size="md" message="Đang đồng bộ lịch sử xuất cấp..." />
               ) : dispatchHistory.length === 0 ? (
                 <div className="ra-state-container">
                   <div className="ra-state-icon empty">
@@ -2924,15 +3105,32 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     )}
                 </div>
               ) : (
+                <>
+                <TableBulkActionBar
+                  selectedCount={dispatchSelection.selectedCount}
+                  totalFilteredCount={dispatchHistory.length}
+                  unitLabel="phiếu xuất"
+                  onSelectAllFiltered={dispatchSelection.selectAllFiltered}
+                  onClearSelection={dispatchSelection.clearSelection}
+                  onExportSelected={() => handleExportDispatchHistoryExcel(true)}
+                />
                 <table className="ra-table">
                   <thead>
                     <tr>
-                      <th style={{ width: '15%' }}>MÃ PHIẾU / THỜI GIAN</th>
-                      <th style={{ width: '13%' }}>HÌNH THỨC</th>
-                      <th style={{ width: '25%' }}>ĐƠN VỊ / ĐIỂM TIẾP NHẬN</th>
-                      <th style={{ width: '25%' }}>VẬT TƯ XUẤT CẤP</th>
-                      <th style={{ width: '14%' }}>TRẠNG THÁI</th>
-                      <th style={{ width: '8%', textAlign: 'center' }}>THAO TÁC</th>
+                      <th className="sos-checkbox-col">
+                        <TableSelectAllCheckbox
+                          checked={dispatchSelection.allVisibleSelected}
+                          indeterminate={dispatchSelection.someVisibleSelected}
+                          disabled={dispatchHistory.length === 0}
+                          onChange={dispatchSelection.toggleSelectVisible}
+                        />
+                      </th>
+                      <th style={{ width: '15%' }}>Mã phiếu / thời gian</th>
+                      <th style={{ width: '13%' }}>Hình thức</th>
+                      <th style={{ width: '25%' }}>Đơn vị / điểm tiếp nhận</th>
+                      <th style={{ width: '25%' }}>Vật tư xuất cấp</th>
+                      <th style={{ width: '14%' }}>Trạng thái</th>
+                      <th style={{ width: '8%', textAlign: 'center' }}>Thao tác</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -2944,106 +3142,106 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         PENDING: {
                           cls: 'pending',
                           label: 'Chờ nhận lệnh',
-                          bg: '#fffbeb',
-                          color: '#b45309',
-                          border: '#fde68a',
+                          bg: 'var(--dm-amber-bg)',
+                          color: 'var(--dm-amber-text)',
+                          border: 'var(--dm-amber-border)',
                           dot: '#f59e0b',
                         },
                         ACCEPTED: {
                           cls: 'in-review',
                           label: 'Đội đã nhận',
-                          bg: '#eff6ff',
-                          color: '#1d4ed8',
-                          border: '#bfdbfe',
+                          bg: 'var(--dm-blue-bg)',
+                          color: 'var(--dm-blue-text)',
+                          border: 'var(--dm-blue-border)',
                           dot: '#3b82f6',
                         },
                         DISPATCHED: {
                           cls: 'in-review',
                           label: 'Đang xuất giao',
-                          bg: '#eff6ff',
-                          color: '#1d4ed8',
-                          border: '#bfdbfe',
+                          bg: 'var(--dm-blue-bg)',
+                          color: 'var(--dm-blue-text)',
+                          border: 'var(--dm-blue-border)',
                           dot: '#3b82f6',
                         },
                         EN_ROUTE: {
                           cls: 'in-review',
                           label: 'Đang tiếp tế',
-                          bg: '#eff6ff',
-                          color: '#1d4ed8',
-                          border: '#bfdbfe',
+                          bg: 'var(--dm-blue-bg)',
+                          color: 'var(--dm-blue-text)',
+                          border: 'var(--dm-blue-border)',
                           dot: '#3b82f6',
                         },
                         ON_THE_WAY: {
                           cls: 'in-review',
                           label: 'Đang tiếp tế',
-                          bg: '#eff6ff',
-                          color: '#1d4ed8',
-                          border: '#bfdbfe',
+                          bg: 'var(--dm-blue-bg)',
+                          color: 'var(--dm-blue-text)',
+                          border: 'var(--dm-blue-border)',
                           dot: '#3b82f6',
                         },
                         ARRIVED: {
                           cls: 'verified',
                           label: 'Đã đến điểm',
-                          bg: '#ecfdf5',
-                          color: '#047857',
-                          border: '#a7f3d0',
+                          bg: 'var(--dm-green-bg)',
+                          color: 'var(--dm-green-text)',
+                          border: 'var(--dm-green-border)',
                           dot: '#10b981',
                         },
                         IN_PROGRESS: {
                           cls: 'verified',
                           label: 'Đang bàn giao',
-                          bg: '#ecfdf5',
-                          color: '#047857',
-                          border: '#a7f3d0',
+                          bg: 'var(--dm-green-bg)',
+                          color: 'var(--dm-green-text)',
+                          border: 'var(--dm-green-border)',
                           dot: '#10b981',
                         },
                         RESCUING: {
                           cls: 'verified',
                           label: 'Đang bàn giao',
-                          bg: '#ecfdf5',
-                          color: '#047857',
-                          border: '#a7f3d0',
+                          bg: 'var(--dm-green-bg)',
+                          color: 'var(--dm-green-text)',
+                          border: 'var(--dm-green-border)',
                           dot: '#10b981',
                         },
                         COMPLETED: {
                           cls: 'verified',
                           label: 'Đã bàn giao',
-                          bg: '#ecfdf5',
-                          color: '#047857',
-                          border: '#a7f3d0',
+                          bg: 'var(--dm-green-bg)',
+                          color: 'var(--dm-green-text)',
+                          border: 'var(--dm-green-border)',
                           dot: '#10b981',
                         },
                         DIRECT: {
                           cls: 'verified',
                           label: 'Xuất tại kho',
-                          bg: '#ecfdf5',
-                          color: '#047857',
-                          border: '#a7f3d0',
+                          bg: 'var(--dm-green-bg)',
+                          color: 'var(--dm-green-text)',
+                          border: 'var(--dm-green-border)',
                           dot: '#10b981',
                         },
                         REJECTED: {
                           cls: 'rejected',
                           label: 'Leader từ chối',
-                          bg: '#fef2f2',
-                          color: '#b91c1c',
-                          border: '#fecaca',
+                          bg: 'var(--dm-red-bg)',
+                          color: 'var(--dm-red-text)',
+                          border: 'var(--dm-red-border)',
                           dot: '#ef4444',
                         },
                         CANCELLED: {
                           cls: 'rejected',
                           label: 'Đã hủy lệnh',
-                          bg: '#fef2f2',
-                          color: '#b91c1c',
-                          border: '#fecaca',
+                          bg: 'var(--dm-red-bg)',
+                          color: 'var(--dm-red-text)',
+                          border: 'var(--dm-red-border)',
                           dot: '#ef4444',
                         },
                       };
                       const stMeta = statusBadgeMap[rec.status] || {
                         cls: 'pending',
                         label: rec.status || 'Không rõ',
-                        bg: '#f1f5f9',
-                        color: '#475569',
-                        border: '#cbd5e1',
+                        bg: 'var(--dm-surface-muted)',
+                        color: 'var(--dm-text-secondary)',
+                        border: 'var(--dm-border-strong)',
                         dot: '#94a3b8',
                       };
 
@@ -3078,30 +3276,29 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           style={{ cursor: 'pointer', transition: 'background 0.15s ease' }}
                           title="Bấm để xem chi tiết phiếu xuất kho & điều phối"
                         >
+                          <td className="sos-checkbox-col" onClick={(e) => e.stopPropagation()}>
+                            <TableRowCheckbox
+                              checked={dispatchSelection.isSelected(rec.id)}
+                              onChange={() => dispatchSelection.toggleRow(rec.id)}
+                              ariaLabel={`Chọn phiếu ${rec.dispatchCode}`}
+                            />
+                          </td>
                           {/* Cột 1: Mã phiếu / Thời gian */}
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              <span
-                                style={{
-                                  fontFamily: 'monospace',
-                                  fontSize: 12.5,
-                                  color: '#0f172a',
-                                  fontWeight: 700,
-                                }}
-                              >
+                              <span className="ch-tbl-mono">
                                 {rec.dispatchCode}
                               </span>
                               <span
+                                className="ch-tbl-meta"
                                 style={{
-                                  fontSize: 10.5,
-                                  color: '#0284c7',
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   gap: 4,
-                                  fontWeight: 600,
+                                  fontVariantNumeric: 'tabular-nums',
                                 }}
                               >
-                                <Calendar size={11} color="#0284c7" />
+                                <Calendar size={11} style={{ color: 'var(--muted-foreground)', flexShrink: 0 }} />
                                 <span>{createdDateStr}</span>
                               </span>
                             </div>
@@ -3112,13 +3309,13 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             {rec.mode === 'DIRECT' ? (
                               <span
                                 style={{
-                                  background: '#fef3c7',
-                                  color: '#b45309',
-                                  border: '1px solid #fde68a',
+                                  background: 'var(--dm-amber-bg)',
+                                  color: 'var(--dm-amber-text)',
+                                  border: '1px solid var(--dm-amber-border)',
                                   padding: '3px 8px',
                                   borderRadius: 6,
-                                  fontSize: 11,
-                                  fontWeight: 700,
+                                  fontSize: 11.5,
+                                  fontWeight: 600,
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   gap: 4,
@@ -3131,13 +3328,13 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             ) : (
                               <span
                                 style={{
-                                  background: '#ecfdf5',
-                                  color: '#15803d',
-                                  border: '1px solid #bbf7d0',
+                                  background: 'var(--dm-green-bg)',
+                                  color: 'var(--dm-green-text)',
+                                  border: '1px solid var(--dm-green-border)',
                                   padding: '3px 8px',
                                   borderRadius: 6,
-                                  fontSize: 11,
-                                  fontWeight: 700,
+                                  fontSize: 11.5,
+                                  fontWeight: 600,
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   gap: 4,
@@ -3154,10 +3351,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 280 }}>
                               <span
+                                className="ch-tbl-primary"
                                 style={{
-                                  fontWeight: 700,
-                                  fontSize: 13,
-                                  color: rec.teamName ? '#0f172a' : '#b45309',
                                   whiteSpace: 'nowrap',
                                   overflow: 'hidden',
                                   textOverflow: 'ellipsis',
@@ -3167,16 +3362,15 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                 {rec.teamName || 'Kho Tổng / Xuất trực tiếp'}
                               </span>
                               <span
+                                className="ch-tbl-meta"
                                 style={{
-                                  fontSize: 11,
-                                  color: '#64748b',
                                   whiteSpace: 'nowrap',
                                   overflow: 'hidden',
                                   textOverflow: 'ellipsis',
                                 }}
                                 title={rec.destination || ''}
                               >
-                                Đích: <span style={{ color: '#334155', fontWeight: 600 }}>{rec.destination || '—'}</span>
+                                Đích: {rec.destination || '—'}
                               </span>
                             </div>
                           </td>
@@ -3184,13 +3378,12 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           {/* Cột 4: Vật tư xuất cấp */}
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 290 }}>
-                              <span style={{ fontWeight: 800, color: '#0f172a', fontSize: 13 }}>
+                              <span className="ch-tbl-primary">
                                 {itemSummaryHeadline}
                               </span>
                               <span
+                                className="ch-tbl-meta"
                                 style={{
-                                  fontSize: 11,
-                                  color: '#64748b',
                                   whiteSpace: 'nowrap',
                                   overflow: 'hidden',
                                   textOverflow: 'ellipsis',
@@ -3249,6 +3442,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     })}
                   </tbody>
                 </table>
+                </>
               )}
             </div>
 
@@ -3343,7 +3537,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   {
                     scopedRescueTeams.map((team) => (
                       <option key={team._id} value={team._id}>
-                        📍 {team.name}
+                        {team.name}
                       </option>
                     ))
                   }
@@ -3445,9 +3639,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       padding: '7px 12px',
                       fontSize: 12.5,
                       fontWeight: 600,
-                      color: '#dc2626',
-                      background: '#fef2f2',
-                      border: '1px solid #fecaca',
+                      color: 'var(--dm-red-text)',
+                      background: 'var(--dm-red-bg)',
+                      border: '1px solid var(--dm-red-border)',
                       borderRadius: 8,
                       cursor: 'pointer',
                       whiteSpace: 'nowrap',
@@ -3465,11 +3659,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
             {/* BẢNG THIẾT BỊ & HÀNG CỨU TRỢ */}
             <div className="ra-table-wrap">
               {equipmentsLoading && filteredEquipments.length === 0 ? (
-                <div style={{ padding: '20px 0' }}>
-                  <div className="ra-skeleton-row" />
-                  <div className="ra-skeleton-row" />
-                  <div className="ra-skeleton-row" />
-                </div>
+                <SyncLogoLoader size="md" message="Đang tải danh mục thiết bị & vật tư..." />
               ) : filteredEquipments.length === 0 ? (
                 (() => {
                   const isSpecificTeam = supplyTeamFilter !== 'ALL' && supplyTeamFilter !== 'DEPOT';
@@ -3499,21 +3689,21 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                               width: 64,
                               height: 64,
                               borderRadius: '50%',
-                              background: '#f8fafc',
-                              color: '#64748b',
+                              background: 'var(--dm-surface-subtle)',
+                              color: 'var(--dm-text-muted)',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
                               margin: '0 auto 16px',
-                              border: '1px solid #e2e8f0',
+                              border: '1px solid var(--dm-border)',
                             }}
                           >
                             <Search size={32} />
                           </div>
-                          <h3 className="ra-state-title" style={{ fontSize: 17, fontWeight: 800, color: '#0f172a', marginBottom: 8 }}>
+                          <h3 className="ra-state-title" style={{ fontSize: 17, fontWeight: 800, color: 'var(--dm-text-strong)', marginBottom: 8 }}>
                             Không tìm thấy mặt hàng phù hợp của {filteredTeamObj.name}
                           </h3>
-                          <p className="ra-state-desc" style={{ fontSize: 13.5, color: '#64748b', lineHeight: 1.6, marginBottom: 20 }}>
+                          <p className="ra-state-desc" style={{ fontSize: 13.5, color: 'var(--dm-text-muted)', lineHeight: 1.6, marginBottom: 20 }}>
                             Không có kết quả nào khớp với từ khóa tìm kiếm hoặc danh mục đã chọn trong biên chế của đội.
                           </p>
                           <button
@@ -3539,21 +3729,21 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                               width: 64,
                               height: 64,
                               borderRadius: '50%',
-                              background: '#fffbeb',
-                              color: '#d97706',
+                              background: 'var(--dm-amber-bg)',
+                              color: 'var(--dm-amber-text)',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
                               margin: '0 auto 16px',
-                              border: '1px solid #fde68a',
+                              border: '1px solid var(--dm-amber-border)',
                             }}
                           >
                             <Package size={32} />
                           </div>
-                          <h3 className="ra-state-title" style={{ fontSize: 17, fontWeight: 800, color: '#0f172a', marginBottom: 8 }}>
+                          <h3 className="ra-state-title" style={{ fontSize: 17, fontWeight: 800, color: 'var(--dm-text-strong)', marginBottom: 8 }}>
                             {filteredTeamObj.name} chưa có nhu yếu phẩm nào
                           </h3>
-                          <p className="ra-state-desc" style={{ fontSize: 13.5, color: '#64748b', lineHeight: 1.6, marginBottom: 20 }}>
+                          <p className="ra-state-desc" style={{ fontSize: 13.5, color: 'var(--dm-text-muted)', lineHeight: 1.6, marginBottom: 20 }}>
                             Đội cứu hộ này hiện chưa được cấp hoặc lưu giữ nhu yếu phẩm cứu trợ nào. Bạn có thể cấp nhu yếu phẩm từ Kho Tổng cho đội hoặc tạo phiếu xuất điều phối tiếp tế ngay.
                           </p>
                           <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
@@ -3589,8 +3779,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                               }}
                               style={{
                                 borderColor: '#0284c7',
-                                color: '#0284c7',
-                                background: '#f0f9ff',
+                                color: 'var(--dm-blue-text)',
+                                background: 'var(--dm-blue-bg)',
                                 padding: '9px 18px',
                                 fontSize: 13.5,
                                 fontWeight: 700,
@@ -3616,21 +3806,21 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                               width: 64,
                               height: 64,
                               borderRadius: '50%',
-                              background: '#ecfdf5',
-                              color: '#16a34a',
+                              background: 'var(--dm-green-bg)',
+                              color: 'var(--dm-green-text)',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
                               margin: '0 auto 16px',
-                              border: '1px solid #bbf7d0',
+                              border: '1px solid var(--dm-green-border)',
                             }}
                           >
                             <LifeBuoy size={32} />
                           </div>
-                          <h3 className="ra-state-title" style={{ fontSize: 17, fontWeight: 800, color: '#0f172a', marginBottom: 8 }}>
+                          <h3 className="ra-state-title" style={{ fontSize: 17, fontWeight: 800, color: 'var(--dm-text-strong)', marginBottom: 8 }}>
                             {filteredTeamObj.name} chưa có thiết bị cứu hộ nào
                           </h3>
-                          <p className="ra-state-desc" style={{ fontSize: 13.5, color: '#64748b', lineHeight: 1.6, marginBottom: 20 }}>
+                          <p className="ra-state-desc" style={{ fontSize: 13.5, color: 'var(--dm-text-muted)', lineHeight: 1.6, marginBottom: 20 }}>
                             Đội cứu hộ này hiện chưa được biên chế thiết bị cứu hộ nào. Bạn có thể cấp ngay trang thiết bị sẵn có từ Kho Tổng cho đội.
                           </p>
                           <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
@@ -3671,21 +3861,21 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             width: 64,
                             height: 64,
                             borderRadius: '50%',
-                            background: '#eff6ff',
-                            color: '#0284c7',
+                            background: 'var(--dm-blue-bg)',
+                            color: 'var(--dm-blue-text)',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
                             margin: '0 auto 16px',
-                            border: '1px solid #bae6fd',
+                            border: '1px solid var(--dm-blue-border)',
                           }}
                         >
                           <Package size={32} />
                         </div>
-                        <h3 className="ra-state-title" style={{ fontSize: 17, fontWeight: 800, color: '#0f172a', marginBottom: 8 }}>
+                        <h3 className="ra-state-title" style={{ fontSize: 17, fontWeight: 800, color: 'var(--dm-text-strong)', marginBottom: 8 }}>
                           {filteredTeamObj.name} chưa có mặt hàng nào
                         </h3>
-                        <p className="ra-state-desc" style={{ fontSize: 13.5, color: '#64748b', lineHeight: 1.6, marginBottom: 20 }}>
+                        <p className="ra-state-desc" style={{ fontSize: 13.5, color: 'var(--dm-text-muted)', lineHeight: 1.6, marginBottom: 20 }}>
                           Đội cứu hộ này hiện chưa được trang bị thiết bị cứu hộ hay lưu giữ nhu yếu phẩm nào. Bạn có thể cấp thiết bị hoặc nhu yếu phẩm từ Kho Tổng cho đội.
                         </p>
                         <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
@@ -3746,8 +3936,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             }}
                             style={{
                               borderColor: '#0284c7',
-                              color: '#0284c7',
-                              background: '#f0f9ff',
+                              color: 'var(--dm-blue-text)',
+                              background: 'var(--dm-blue-bg)',
                               padding: '9px 16px',
                               fontSize: 13,
                               fontWeight: 700,
@@ -3785,46 +3975,65 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   );
                 })()
               ) : (
+                <>
+                <TableBulkActionBar
+                  selectedCount={selectedTableItemIds.length}
+                  totalFilteredCount={filteredEquipments.length}
+                  unitLabel="mặt hàng"
+                  onSelectAllFiltered={() => setSelectedTableItemIds(filteredEquipments.map((e) => e._id))}
+                  onClearSelection={() => setSelectedTableItemIds([])}
+                  onExportSelected={() => handleExportEquipmentsExcel(true)}
+                  onCloseSelected={handleBulkCloseEquipments}
+                  closeLabel="Bảo trì / Ngừng dùng"
+                  closeConfirmTitle={`Tạm ngừng ${selectedTableItemIds.length} mặt hàng đã chọn?`}
+                  closeConfirmDesc="Các mặt hàng sẽ chuyển sang trạng thái Bảo trì / Ngừng sử dụng."
+                  onDeleteSelected={handleBulkDeleteEquipments}
+                  deleteLabel="Xóa đã chọn"
+                  extraActions={
+                    selectedDepotEligibleCount > 0 ? (
+                      <button
+                        type="button"
+                        className="sos-bulk-btn"
+                        style={{
+                          background: 'var(--dm-blue-bg)',
+                          color: 'var(--dm-blue-text)',
+                          borderColor: 'var(--dm-blue-border)',
+                        }}
+                        onClick={() => handleOpenBatchConsumeModal()}
+                      >
+                        <PackageCheck size={14} />
+                        <span>Xuất kho ({selectedDepotEligibleCount})</span>
+                      </button>
+                    ) : undefined
+                  }
+                />
                 <table className="ra-table">
                   <thead>
                     <tr>
-                      <th style={{ width: '40px', textAlign: 'center', padding: '8px 4px' }}>
-                        <input
-                          type="checkbox"
-                          checked={(() => {
-                            const availableDepot = paginatedEquipments.filter((eq) => {
-                              const tId = typeof eq.teamId === 'object' && eq.teamId ? (eq.teamId as any)._id : eq.teamId;
-                              return !tId && eq.quantity > 0;
-                            });
-                            return (
-                              availableDepot.length > 0 &&
-                              availableDepot.every((eq) => selectedTableItemIds.includes(eq._id))
-                            );
-                          })()}
-                          onChange={(e) => {
-                            const availableDepot = paginatedEquipments.filter((eq) => {
-                              const tId = typeof eq.teamId === 'object' && eq.teamId ? (eq.teamId as any)._id : eq.teamId;
-                              return !tId && eq.quantity > 0;
-                            });
-                            if (e.target.checked) {
-                              const availableOnPage = availableDepot.map((eq) => eq._id);
-                              setSelectedTableItemIds((prev) => Array.from(new Set([...prev, ...availableOnPage])));
+                      <th className="sos-checkbox-col">
+                        <TableSelectAllCheckbox
+                          checked={allVisibleSuppliesSelected}
+                          indeterminate={someVisibleSuppliesSelected}
+                          disabled={paginatedEquipments.length === 0}
+                          onChange={() => {
+                            if (allVisibleSuppliesSelected) {
+                              const pageSet = new Set(paginatedEquipments.map((eq) => eq._id));
+                              setSelectedTableItemIds((prev) => prev.filter((id) => !pageSet.has(id)));
                             } else {
-                              const onPageDepotIds = new Set(availableDepot.map((eq) => eq._id));
-                              setSelectedTableItemIds((prev) => prev.filter((id) => !onPageDepotIds.has(id)));
+                              const pageIds = paginatedEquipments.map((eq) => eq._id);
+                              setSelectedTableItemIds((prev) => Array.from(new Set([...prev, ...pageIds])));
                             }
                           }}
-                          style={{ cursor: 'pointer', width: 16, height: 16, accentColor: '#0284c7' }}
-                          title="Chọn tất cả mặt hàng khả dụng tại Kho Tổng trên trang này"
+                          title="Chọn tất cả mặt hàng trên trang này"
                         />
                       </th>
-                      <th style={{ width: '22%' }}>TÊN THIẾT BỊ / NHU YẾU PHẨM</th>
-                      <th style={{ width: '13%' }}>PHÂN LOẠI</th>
-                      <th style={{ width: '18%' }}>ĐƠN VỊ QUẢN LÝ / VỊ TRÍ</th>
-                      <th style={{ width: '14%' }}>SỐ LƯỢNG TỒN</th>
-                      <th style={{ width: '14%' }}>MÃ LÔ / ĐỢT NHẬP</th>
-                      <th style={{ width: '11%' }}>TÌNH TRẠNG</th>
-                      <th style={{ width: '8%', textAlign: 'center' }}>THAO TÁC</th>
+                      <th style={{ width: '22%' }}>Tên thiết bị / nhu yếu phẩm</th>
+                      <th style={{ width: '13%' }}>Phân loại</th>
+                      <th style={{ width: '18%' }}>Đơn vị quản lý / vị trí</th>
+                      <th style={{ width: '14%' }}>Số lượng tồn</th>
+                      <th style={{ width: '14%' }}>Mã lô / đợt nhập</th>
+                      <th style={{ width: '11%' }}>Tình trạng</th>
+                      <th style={{ width: '8%', textAlign: 'center' }}>Thao tác</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -3832,66 +4041,43 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       const isDurable = eq.supplyType !== 'CONSUMABLE';
                       const teamObj = typeof eq.teamId === 'object' ? eq.teamId : null;
                       const teamName = teamObj?.name || '—';
-                      const tId = typeof eq.teamId === 'object' && eq.teamId ? (eq.teamId as any)._id : eq.teamId;
-                      const isDepotItem = !tId;
-                      const canSelect = isDepotItem && eq.quantity > 0;
                       const minTh = eq.minThreshold || 10;
                       const isLow = eq.quantity <= minTh * 0.3;
                       const isWarning = eq.quantity <= minTh;
-                      const isSelected = selectedTableItemIds.includes(eq._id);
+                      const isSelected = selectedSupplySet.has(eq._id);
 
                       return (
                         <tr
                           key={eq._id}
                           onClick={() => setSelectedEquipment(eq)}
-                          style={{
-                            cursor: 'pointer',
-                            background: isSelected ? '#f0f9ff' : undefined,
-                            transition: 'background 0.15s ease',
-                          }}
+                          style={{ cursor: 'pointer' }}
                           title="Bấm để xem chi tiết"
                         >
                           {/* Cột Checkbox chọn mặt hàng */}
                           <td
-                            style={{ textAlign: 'center', padding: '8px 4px', width: '40px' }}
+                            className="sos-checkbox-col"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            <input
-                              type="checkbox"
-                              disabled={!canSelect}
+                            <TableRowCheckbox
                               checked={isSelected}
-                              onChange={(e) => {
-                                e.stopPropagation();
+                              onChange={() => {
                                 if (isSelected) {
                                   setSelectedTableItemIds((prev) => prev.filter((id) => id !== eq._id));
                                 } else {
                                   setSelectedTableItemIds((prev) => [...prev, eq._id]);
                                 }
                               }}
-                              style={{
-                                cursor: !canSelect ? 'not-allowed' : 'pointer',
-                                width: 16,
-                                height: 16,
-                                accentColor: '#0284c7',
-                                opacity: !canSelect ? 0.35 : 1,
-                              }}
-                              title={
-                                !isDepotItem
-                                  ? 'Mặt hàng này đang do Đội quản lý, phiếu xuất kho chỉ cấp từ Kho Tổng'
-                                  : eq.quantity <= 0
-                                    ? 'Mặt hàng đã hết tồn kho'
-                                    : `Tích chọn để xuất "${eq.name}"`
-                              }
+                              ariaLabel={`Chọn ${eq.name}`}
                             />
                           </td>
                           {/* Cột 1: Tên mặt hàng */}
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              <span style={{ fontWeight: 700, fontSize: 13.5, color: '#0f172a' }}>
+                              <span className="ch-tbl-primary">
                                 {eq.name}
                               </span>
-                              <span style={{ fontSize: 11, color: '#64748b' }}>
-                                Quy cách: <span style={{ color: '#334155', fontWeight: 600 }}>Quản lý theo lô nhập kho</span>
+                              <span className="ch-tbl-meta">
+                                Quy cách: Quản lý theo lô nhập kho
                               </span>
                             </div>
                           </td>
@@ -3901,13 +4087,13 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             {isDurable ? (
                               <span
                                 style={{
-                                  background: '#ecfdf5',
-                                  color: '#15803d',
-                                  border: '1px solid #bbf7d0',
+                                  background: 'var(--dm-green-bg)',
+                                  color: 'var(--dm-green-text)',
+                                  border: '1px solid var(--dm-green-border)',
                                   padding: '3px 8px',
                                   borderRadius: 6,
-                                  fontSize: 11,
-                                  fontWeight: 700,
+                                  fontSize: 11.5,
+                                  fontWeight: 600,
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   gap: 4,
@@ -3920,13 +4106,13 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             ) : (
                               <span
                                 style={{
-                                  background: '#fef3c7',
-                                  color: '#b45309',
-                                  border: '1px solid #fde68a',
+                                  background: 'var(--dm-amber-bg)',
+                                  color: 'var(--dm-amber-text)',
+                                  border: '1px solid var(--dm-amber-border)',
                                   padding: '3px 8px',
                                   borderRadius: 6,
-                                  fontSize: 11,
-                                  fontWeight: 700,
+                                  fontSize: 11.5,
+                                  fontWeight: 600,
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   gap: 4,
@@ -3941,7 +4127,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
 
                           {/* Cột 3: Đơn vị quản lý / vị trí */}
                           <td>
-                            <span style={{ fontSize: 12.5, color: teamObj ? '#0f172a' : '#b45309', fontWeight: 600 }}>
+                            <span className="ch-tbl-body">
                               {teamObj ? teamName : '📦 Kho Tổng / Dự Trữ'}
                             </span>
                           </td>
@@ -3949,15 +4135,15 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           {/* Cột 4: Số lượng tồn */}
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              <span style={{ fontWeight: 800, color: '#0f172a', fontSize: 13.5 }}>
+                              <span className="ch-tbl-primary" style={{ fontVariantNumeric: 'tabular-nums' }}>
                                 {eq.quantity} {eq.unit === 'cai' ? 'cái' : eq.unit}
                               </span>
                               {isDurable ? (
-                                <span style={{ fontSize: 11, color: '#059669', fontWeight: 600 }}>
-                                  (Sẵn sàng: {eq.status === 'AVAILABLE' ? eq.quantity : 0})
+                                <span className="ch-tbl-meta">
+                                  Sẵn sàng: {eq.status === 'AVAILABLE' ? eq.quantity : 0}
                                 </span>
                               ) : (
-                                <span style={{ fontSize: 10.5, fontWeight: 700, color: isLow ? '#dc2626' : isWarning ? '#b45309' : '#15803d' }}>
+                                <span style={{ fontSize: 12, fontWeight: 500, color: isLow ? 'var(--dm-red-text)' : isWarning ? 'var(--dm-amber-text)' : 'var(--dm-green-text)' }}>
                                   {isLow ? '🔴 Cạn kho' : isWarning ? '🟡 Sắp hết' : '🟢 Dồi dào'}
                                 </span>
                               )}
@@ -3967,16 +4153,11 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           {/* Cột 5: Mã lô / Đợt nhập */}
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              <span style={{
-                                fontFamily: 'monospace',
-                                fontSize: 11.5,
-                                color: '#0f172a',
-                                fontWeight: 700,
-                              }}>
+                              <span className="ch-tbl-mono">
                                 {eq.serialNumber || '—'}
                               </span>
-                              <span style={{ fontSize: 10.5, color: '#0284c7', display: 'flex', alignItems: 'center', gap: 4, fontWeight: 600 }}>
-                                <Calendar size={11} color="#0284c7" />
+                              <span className="ch-tbl-meta" style={{ display: 'flex', alignItems: 'center', gap: 4, fontVariantNumeric: 'tabular-nums' }}>
+                                <Calendar size={11} style={{ color: 'var(--muted-foreground)', flexShrink: 0 }} />
                                 {eq.receivedAt || eq.createdAt
                                   ? `Nhập: ${new Date(eq.receivedAt || eq.createdAt!).toLocaleDateString('vi-VN')}`
                                   : 'Đợt chuẩn'}
@@ -4006,6 +4187,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     })}
                   </tbody>
                 </table>
+                </>
               )}
             </div>
 
@@ -4029,291 +4211,55 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
               .slice(-1)[0] || null
             : null);
         const statusLabelMap: Record<string, { label: string; bg: string; color: string; border: string; dot: string }> = {
-          PENDING: { label: 'Chờ đội nhận lệnh', bg: '#fffbeb', color: '#b45309', border: '#fde68a', dot: '#f59e0b' },
-          ACCEPTED: { label: 'Đội đã nhận lệnh', bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe', dot: '#3b82f6' },
-          DISPATCHED: { label: 'Đang xuất kho giao', bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe', dot: '#3b82f6' },
-          EN_ROUTE: { label: 'Đang tiếp tế', bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe', dot: '#3b82f6' },
-          ON_THE_WAY: { label: 'Đang tiếp tế', bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe', dot: '#3b82f6' },
-          ARRIVED: { label: 'Đã đến điểm tiếp nhận', bg: '#ecfdf5', color: '#047857', border: '#a7f3d0', dot: '#10b981' },
-          IN_PROGRESS: { label: 'Đang bàn giao', bg: '#ecfdf5', color: '#047857', border: '#a7f3d0', dot: '#10b981' },
-          RESCUING: { label: 'Đang bàn giao', bg: '#ecfdf5', color: '#047857', border: '#a7f3d0', dot: '#10b981' },
-          COMPLETED: { label: 'Đã bàn giao xong', bg: '#ecfdf5', color: '#047857', border: '#a7f3d0', dot: '#10b981' },
-          DIRECT: { label: 'Xuất trực tiếp tại kho', bg: '#ecfdf5', color: '#047857', border: '#a7f3d0', dot: '#10b981' },
-          REJECTED: { label: 'Leader từ chối', bg: '#fef2f2', color: '#b91c1c', border: '#fecaca', dot: '#ef4444' },
-          CANCELLED: { label: 'Đã hủy lệnh', bg: '#fef2f2', color: '#b91c1c', border: '#fecaca', dot: '#ef4444' },
+          PENDING: { label: 'Chờ đội nhận lệnh', bg: 'var(--dm-amber-bg)', color: 'var(--dm-amber-text)', border: 'var(--dm-amber-border)', dot: '#f59e0b' },
+          ACCEPTED: { label: 'Đội đã nhận lệnh', bg: 'var(--dm-blue-bg)', color: 'var(--dm-blue-text)', border: 'var(--dm-blue-border)', dot: '#3b82f6' },
+          DISPATCHED: { label: 'Đang xuất kho giao', bg: 'var(--dm-blue-bg)', color: 'var(--dm-blue-text)', border: 'var(--dm-blue-border)', dot: '#3b82f6' },
+          EN_ROUTE: { label: 'Đang tiếp tế', bg: 'var(--dm-blue-bg)', color: 'var(--dm-blue-text)', border: 'var(--dm-blue-border)', dot: '#3b82f6' },
+          ON_THE_WAY: { label: 'Đang tiếp tế', bg: 'var(--dm-blue-bg)', color: 'var(--dm-blue-text)', border: 'var(--dm-blue-border)', dot: '#3b82f6' },
+          ARRIVED: { label: 'Đã đến điểm tiếp nhận', bg: 'var(--dm-green-bg)', color: 'var(--dm-green-text)', border: 'var(--dm-green-border)', dot: '#10b981' },
+          IN_PROGRESS: { label: 'Đang bàn giao', bg: 'var(--dm-green-bg)', color: 'var(--dm-green-text)', border: 'var(--dm-green-border)', dot: '#10b981' },
+          RESCUING: { label: 'Đang bàn giao', bg: 'var(--dm-green-bg)', color: 'var(--dm-green-text)', border: 'var(--dm-green-border)', dot: '#10b981' },
+          COMPLETED: { label: 'Đã bàn giao xong', bg: 'var(--dm-green-bg)', color: 'var(--dm-green-text)', border: 'var(--dm-green-border)', dot: '#10b981' },
+          DIRECT: { label: 'Xuất trực tiếp tại kho', bg: 'var(--dm-green-bg)', color: 'var(--dm-green-text)', border: 'var(--dm-green-border)', dot: '#10b981' },
+          REJECTED: { label: 'Leader từ chối', bg: 'var(--dm-red-bg)', color: 'var(--dm-red-text)', border: 'var(--dm-red-border)', dot: '#ef4444' },
+          CANCELLED: { label: 'Đã hủy lệnh', bg: 'var(--dm-red-bg)', color: 'var(--dm-red-text)', border: 'var(--dm-red-border)', dot: '#ef4444' },
         };
         const stMeta = statusLabelMap[rec.status] || {
           label: rec.status || 'Không rõ',
-          bg: '#f1f5f9',
-          color: '#475569',
-          border: '#cbd5e1',
+          bg: 'var(--dm-surface-muted)',
+          color: 'var(--dm-text-secondary)',
+          border: 'var(--dm-border-strong)',
           dot: '#94a3b8',
         };
 
         return (
-          <div
-            className={`team-drawer-backdrop ${isDispatchDrawerClosing ? 'closing' : 'open'}`}
-            onClick={handleCloseDispatchDetail}
-          >
-            <div
-              className={`team-drawer-container ${isDispatchDrawerClosing ? 'closing' : 'open'}`}
-              style={{ width: 700, maxWidth: '94vw' }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="team-drawer-header">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <div
-                    style={{
-                      width: 44,
-                      height: 44,
-                      borderRadius: 12,
-                      background: rec.mode === 'DIRECT' ? '#fef3c7' : '#dcfce7',
-                      color: rec.mode === 'DIRECT' ? '#d97706' : '#16a34a',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {rec.mode === 'DIRECT' ? <PackageCheck size={22} /> : <Truck size={22} />}
-                  </div>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                      <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0f172a' }}>
-                        Phiếu {rec.dispatchCode}
-                      </h3>
-                      <span
-                        className="ra-status-badge"
-                        style={{
-                          background: stMeta.bg,
-                          color: stMeta.color,
-                          border: `1px solid ${stMeta.border}`,
-                        }}
-                      >
-                        <span
-                          className="live-dot"
-                          style={{ width: 6, height: 6, background: stMeta.dot, borderRadius: '50%' }}
-                        />
-                        {stMeta.label}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
-                      {rec.mode === 'DIRECT' ? 'Xuất trực tiếp tại kho' : 'Lệnh điều phối đội cứu hộ'} • Tạo lúc{' '}
-                      {rec.createdAt ? new Date(rec.createdAt).toLocaleString('vi-VN') : '—'}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="executive-toggle-btn"
-                  onClick={handleCloseDispatchDetail}
-                  title="Đóng chi tiết (ESC)"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <div style={{ padding: '20px 24px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 18 }}>
-                {/* Cảnh báo từ chối & tình trạng hoàn kho */}
-                {isRejectedOrCancelled && (
-                  <div
-                    style={{
-                      background: '#fef2f2',
-                      border: '1px solid #fecaca',
-                      borderRadius: 10,
-                      padding: '12px 14px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 6,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <span style={{ fontSize: 13, fontWeight: 800, color: '#b91c1c' }}>
-                        {rec.status === 'REJECTED' ? 'Leader đội cứu hộ đã từ chối lệnh' : 'Lệnh điều phối đã bị hủy'}
-                      </span>
-                    </div>
-                    {fallbackReason && (
-                      <div style={{ fontSize: 12.5, color: '#7f1d1d', lineHeight: 1.45 }}>
-                        <strong>Lý do:</strong> {fallbackReason}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Thông tin hành chính & vận chuyển */}
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                    gap: 12,
-                    background: '#f8fafc',
-                    border: '1px solid #e2e8f0',
-                    borderRadius: 10,
-                    padding: 14,
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>
-                      Đơn vị vận chuyển
-                    </div>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a', marginTop: 3 }}>
-                      {rec.teamName || 'Kho Tổng / Xuất trực tiếp'}
-                    </div>
-                    {(rec.leaderName || rec.teamPhone) && (
-                      <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>
-                        {[rec.leaderName, rec.teamPhone].filter(Boolean).join(' • ')}
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>
-                      Cán bộ lập phiếu
-                    </div>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a', marginTop: 3 }}>
-                      {rec.actorName || 'Cán bộ điều phối'}
-                    </div>
-                  </div>
-                  <div style={{ gridColumn: '1 / -1' }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>
-                      Điểm tiếp nhận cứu trợ
-                    </div>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a', marginTop: 3 }}>
-                      {rec.destination || '—'}
-                    </div>
-                  </div>
-                  {(rec.recipientName || rec.actualRecipient) && (
-                    <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 20, flexWrap: 'wrap' }}>
-                      {rec.recipientName && (
-                        <div>
-                          <span style={{ fontSize: 11.5, color: '#64748b' }}>Người nhận dự kiến: </span>
-                          <strong style={{ fontSize: 12.5, color: '#0f172a' }}>{rec.recipientName}</strong>
-                        </div>
-                      )}
-                      {rec.actualRecipient && (
-                        <div>
-                          <span style={{ fontSize: 11.5, color: '#047857' }}>Ký nhận thực tế: </span>
-                          <strong style={{ fontSize: 12.5, color: '#047857' }}>
-                            {formatActualRecipientDisplay(rec.actualRecipient, rec.status)}
-                          </strong>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Bảng danh sách vật tư xuất cấp */}
-                <div>
-                  <div style={{ fontSize: 12.5, fontWeight: 800, color: '#0f172a', marginBottom: 8 }}>
-                    Danh mục hàng hóa xuất kho ({rec.items.length} mặt hàng)
-                  </div>
-                  <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, overflow: 'hidden' }}>
-                    <table className="ra-table" style={{ margin: 0 }}>
-                      <thead>
-                        <tr>
-                          <th style={{ width: 48, textAlign: 'center' }}>#</th>
-                          <th>TÊN THIẾT BỊ / NHU YẾU PHẨM</th>
-                          <th style={{ width: 120, textAlign: 'right' }}>SỐ LƯỢNG</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {rec.items.map((it, idx) => (
-                          <tr key={`${rec.id}-detail-item-${idx}`}>
-                            <td style={{ textAlign: 'center', color: '#64748b', fontWeight: 600 }}>{idx + 1}</td>
-                            <td style={{ fontWeight: 700, color: '#0f172a' }}>{it.name}</td>
-                            <td style={{ textAlign: 'right', fontWeight: 800, color: '#0f172a' }}>
-                              {it.quantity} {it.unit}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {/* Ảnh chứng từ bàn giao nếu có */}
-                {Array.isArray(rec.proofImages) && rec.proofImages.length > 0 && (
-                  <div>
-                    <div style={{ fontSize: 12.5, fontWeight: 800, color: '#0f172a', marginBottom: 8 }}>
-                      Ảnh chứng từ bàn giao ({rec.proofImages.length})
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 10 }}>
-                      {rec.proofImages.map((imgUrl, idx) => {
-                        const isPublicHttpUrl = typeof imgUrl === 'string' && /^https?:\/\//i.test(imgUrl);
-                        if (!isPublicHttpUrl) {
-                          return (
-                            <div
-                              key={`drawer-proof-${idx}`}
-                              title={imgUrl}
-                              style={{
-                                height: 110,
-                                borderRadius: 8,
-                                border: '1px dashed #cbd5e1',
-                                background: '#f8fafc',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                padding: 10,
-                                textAlign: 'center',
-                                color: '#64748b',
-                                fontSize: 11.5,
-                                gap: 4,
-                              }}
-                            >
-                              <span style={{ fontWeight: 700, color: '#475569' }}>Chứng từ {idx + 1}</span>
-                              <span>Ảnh lưu cục bộ trên thiết bị, chưa đồng bộ lên máy chủ</span>
-                            </div>
-                          );
-                        }
-
-                        const resolvedSrc = resolveProofImageSrc(imgUrl);
-
-                        return (
-                          <button
-                            key={`drawer-proof-${idx}`}
-                            type="button"
-                            onClick={() =>
-                              setProofPreviewModal({
-                                title: `Chứng từ bàn giao • ${rec.dispatchCode}`,
-                                images: rec.proofImages,
-                                actualRecipient: rec.actualRecipient,
-                              })
-                            }
-                            style={{
-                              padding: 0,
-                              borderRadius: 8,
-                              overflow: 'hidden',
-                              border: '1px solid #e2e8f0',
-                              background: '#f8fafc',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <ProofImagePreview
-                              src={resolvedSrc}
-                              alt={`Chứng từ ${idx + 1}`}
-                              height={110}
-                              fallbackLabel={`Chứng từ ${idx + 1}`}
-                            />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Footer Drawer */}
-              <div
+          <DetailSheet
+            open
+            onOpenChange={(open) => {
+              if (!open && !proofPreviewModal) handleCloseDispatchDetail();
+            }}
+            size="xl"
+            icon={rec.mode === 'DIRECT' ? <PackageCheck className="size-4" /> : <Truck className="size-4" />}
+            title={`Phiếu ${rec.dispatchCode}`}
+            badges={
+              <span
+                className="ra-status-badge"
                 style={{
-                  padding: '14px 24px',
-                  borderTop: '1px solid #e2e8f0',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'flex-end',
-                  gap: 10,
-                  background: '#f8fafc',
+                  background: stMeta.bg,
+                  color: stMeta.color,
+                  border: `1px solid ${stMeta.border}`,
                 }}
               >
+                <span
+                  className="live-dot"
+                  style={{ width: 6, height: 6, background: stMeta.dot, borderRadius: '50%' }}
+                />
+                {stMeta.label}
+              </span>
+            }
+            description={`${rec.mode === 'DIRECT' ? 'Xuất trực tiếp tại kho' : 'Lệnh điều phối đội cứu hộ'} • Tạo lúc ${rec.createdAt ? new Date(rec.createdAt).toLocaleString('vi-VN') : '—'}`}
+            footer={
+              <div className="flex w-full flex-wrap items-center justify-end gap-2">
                 <button type="button" className="ra-refresh-btn" onClick={handleCloseDispatchDetail}>
                   <span>Đóng</span>
                 </button>
@@ -4323,8 +4269,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   onClick={() => handlePrintDispatchVoucher(rec)}
                   style={{
                     borderColor: '#0284c7',
-                    color: '#0369a1',
-                    background: '#f0f9ff',
+                    color: 'var(--dm-blue-text)',
+                    background: 'var(--dm-blue-bg)',
                     fontWeight: 700,
                   }}
                 >
@@ -4352,18 +4298,208 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   </button>
                 )}
               </div>
+            }
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                {/* Cảnh báo từ chối & tình trạng hoàn kho */}
+                {isRejectedOrCancelled && (
+                  <div
+                    style={{
+                      background: 'var(--dm-red-bg)',
+                      border: '1px solid var(--dm-red-border)',
+                      borderRadius: 10,
+                      padding: '12px 14px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--dm-red-text)' }}>
+                        {rec.status === 'REJECTED' ? 'Leader đội cứu hộ đã từ chối lệnh' : 'Lệnh điều phối đã bị hủy'}
+                      </span>
+                    </div>
+                    {fallbackReason && (
+                      <div style={{ fontSize: 12.5, color: 'var(--dm-red-text)', lineHeight: 1.45 }}>
+                        <strong>Lý do:</strong> {fallbackReason}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Thông tin hành chính & vận chuyển */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                    gap: 12,
+                    background: 'var(--dm-surface-subtle)',
+                    border: '1px solid var(--dm-border)',
+                    borderRadius: 10,
+                    padding: 14,
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--dm-text-muted)', textTransform: 'uppercase' }}>
+                      Đơn vị vận chuyển
+                    </div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--dm-text-strong)', marginTop: 3 }}>
+                      {rec.teamName || 'Kho Tổng / Xuất trực tiếp'}
+                    </div>
+                    {(rec.leaderName || rec.teamPhone) && (
+                      <div style={{ fontSize: 12, color: 'var(--dm-text-secondary)', marginTop: 2 }}>
+                        {[rec.leaderName, rec.teamPhone].filter(Boolean).join(' • ')}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--dm-text-muted)', textTransform: 'uppercase' }}>
+                      Cán bộ lập phiếu
+                    </div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--dm-text-strong)', marginTop: 3 }}>
+                      {rec.actorName || 'Cán bộ điều phối'}
+                    </div>
+                  </div>
+                  <div style={{ gridColumn: '1 / -1' }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--dm-text-muted)', textTransform: 'uppercase' }}>
+                      Điểm tiếp nhận cứu trợ
+                    </div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--dm-text-strong)', marginTop: 3 }}>
+                      {rec.destination || '—'}
+                    </div>
+                  </div>
+                  {(rec.recipientName || rec.actualRecipient) && (
+                    <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 20, flexWrap: 'wrap' }}>
+                      {rec.recipientName && (
+                        <div>
+                          <span style={{ fontSize: 11.5, color: 'var(--dm-text-muted)' }}>Người nhận dự kiến: </span>
+                          <strong style={{ fontSize: 12.5, color: 'var(--dm-text-strong)' }}>{rec.recipientName}</strong>
+                        </div>
+                      )}
+                      {rec.actualRecipient && (
+                        <div>
+                          <span style={{ fontSize: 11.5, color: 'var(--dm-green-text)' }}>Ký nhận thực tế: </span>
+                          <strong style={{ fontSize: 12.5, color: 'var(--dm-green-text)' }}>
+                            {formatActualRecipientDisplay(rec.actualRecipient, rec.status)}
+                          </strong>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Bảng danh sách vật tư xuất cấp */}
+                <div>
+                  <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--dm-text-strong)', marginBottom: 8 }}>
+                    Danh mục hàng hóa xuất kho ({rec.items.length} mặt hàng)
+                  </div>
+                  <div style={{ border: '1px solid var(--dm-border)', borderRadius: 10, overflow: 'hidden' }}>
+                    <table className="ra-table" style={{ margin: 0 }}>
+                      <thead>
+                        <tr>
+                          <th style={{ width: 48, textAlign: 'center' }}>#</th>
+                          <th>Tên thiết bị / nhu yếu phẩm</th>
+                          <th style={{ width: 120, textAlign: 'right' }}>Số lượng</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rec.items.map((it, idx) => (
+                          <tr key={`${rec.id}-detail-item-${idx}`}>
+                            <td className="ch-tbl-meta" style={{ textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>{idx + 1}</td>
+                            <td className="ch-tbl-primary">{it.name}</td>
+                            <td className="ch-tbl-primary" style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                              {it.quantity} {it.unit}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Ảnh chứng từ bàn giao nếu có */}
+                {Array.isArray(rec.proofImages) && rec.proofImages.length > 0 && (
+                  <div>
+                    <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--dm-text-strong)', marginBottom: 8 }}>
+                      Ảnh chứng từ bàn giao ({rec.proofImages.length})
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 10 }}>
+                      {rec.proofImages.map((imgUrl, idx) => {
+                        const isPublicHttpUrl = typeof imgUrl === 'string' && /^https?:\/\//i.test(imgUrl);
+                        if (!isPublicHttpUrl) {
+                          return (
+                            <div
+                              key={`drawer-proof-${idx}`}
+                              title={imgUrl}
+                              style={{
+                                height: 110,
+                                borderRadius: 8,
+                                border: '1px dashed var(--dm-border-strong)',
+                                background: 'var(--dm-surface-subtle)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                padding: 10,
+                                textAlign: 'center',
+                                color: 'var(--dm-text-muted)',
+                                fontSize: 11.5,
+                                gap: 4,
+                              }}
+                            >
+                              <span style={{ fontWeight: 700, color: 'var(--dm-text-secondary)' }}>Chứng từ {idx + 1}</span>
+                              <span>Ảnh lưu cục bộ trên thiết bị, chưa đồng bộ lên máy chủ</span>
+                            </div>
+                          );
+                        }
+
+                        const resolvedSrc = resolveProofImageSrc(imgUrl);
+
+                        return (
+                          <button
+                            key={`drawer-proof-${idx}`}
+                            type="button"
+                            onClick={() =>
+                              setProofPreviewModal({
+                                title: `Chứng từ bàn giao • ${rec.dispatchCode}`,
+                                images: rec.proofImages,
+                                actualRecipient: rec.actualRecipient,
+                              })
+                            }
+                            style={{
+                              padding: 0,
+                              borderRadius: 8,
+                              overflow: 'hidden',
+                              border: '1px solid var(--dm-border)',
+                              background: 'var(--dm-surface-subtle)',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <ProofImagePreview
+                              src={resolvedSrc}
+                              alt={`Chứng từ ${idx + 1}`}
+                              height={110}
+                              fallbackLabel={`Chứng từ ${idx + 1}`}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
             </div>
-          </div>
+          </DetailSheet>
         );
       })()}
 
       {/* MODAL XEM ẢNH CHỨNG TỪ BÀN GIAO HIỆN TRƯỜNG */}
       {proofPreviewModal && (
         <div
+          data-modal-layer="confirm"
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 1200,
+            zIndex: 10000,
             background: 'rgba(15, 23, 42, 0.72)',
             display: 'flex',
             alignItems: 'center',
@@ -4374,7 +4510,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
         >
           <div
             style={{
-              background: '#ffffff',
+              background: 'var(--dm-surface)',
               borderRadius: 16,
               maxWidth: 760,
               width: '100%',
@@ -4389,18 +4525,18 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
             <div
               style={{
                 padding: '14px 18px',
-                borderBottom: '1px solid #e2e8f0',
+                borderBottom: '1px solid var(--dm-border)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
               }}
             >
               <div>
-                <div style={{ fontSize: 15, fontWeight: 800, color: '#0f172a' }}>
+                <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--dm-text-strong)' }}>
                   {proofPreviewModal.title}
                 </div>
                 {proofPreviewModal.actualRecipient && (
-                  <div style={{ fontSize: 12.5, color: '#047857', fontWeight: 600, marginTop: 2 }}>
+                  <div style={{ fontSize: 12.5, color: 'var(--dm-green-text)', fontWeight: 600, marginTop: 2 }}>
                     Người ký nhận thực tế: {formatActualRecipientDisplay(proofPreviewModal.actualRecipient, 'COMPLETED')}
                   </div>
                 )}
@@ -4410,11 +4546,11 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                 onClick={() => setProofPreviewModal(null)}
                 style={{
                   border: 'none',
-                  background: '#f1f5f9',
+                  background: 'var(--dm-surface-muted)',
                   borderRadius: 8,
                   padding: 6,
                   cursor: 'pointer',
-                  color: '#475569',
+                  color: 'var(--dm-text-secondary)',
                 }}
               >
                 <X size={18} />
@@ -4438,20 +4574,20 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       style={{
                         height: 220,
                         borderRadius: 10,
-                        border: '1px dashed #cbd5e1',
-                        background: '#f8fafc',
+                        border: '1px dashed var(--dm-border-strong)',
+                        background: 'var(--dm-surface-subtle)',
                         display: 'flex',
                         flexDirection: 'column',
                         alignItems: 'center',
                         justifyContent: 'center',
                         padding: 16,
                         textAlign: 'center',
-                        color: '#64748b',
+                        color: 'var(--dm-text-muted)',
                         fontSize: 12.5,
                         gap: 6,
                       }}
                     >
-                      <strong style={{ color: '#475569' }}>Ảnh bàn giao {i + 1}</strong>
+                      <strong style={{ color: 'var(--dm-text-secondary)' }}>Ảnh bàn giao {i + 1}</strong>
                       <span>Ảnh này chỉ có đường dẫn nội bộ trên điện thoại nên không hiển thị được trên web.</span>
                     </div>
                   );
@@ -4469,8 +4605,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       display: 'block',
                       borderRadius: 10,
                       overflow: 'hidden',
-                      border: '1px solid #e2e8f0',
-                      background: '#f8fafc',
+                      border: '1px solid var(--dm-border)',
+                      background: 'var(--dm-surface-subtle)',
                     }}
                   >
                     <ProofImagePreview
@@ -4516,95 +4652,327 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
           }
         }
 
+        const isEditingVehicle = Boolean(
+          editVehicleTarget && editVehicleTarget._id === selectedVehicle._id
+        );
+        const origVehicleTeamId =
+          selectedVehicle.assignedTeam?._id ||
+          (typeof selectedVehicle.teamId === 'string'
+            ? selectedVehicle.teamId
+            : (selectedVehicle.teamId as any)?._id) ||
+          '';
+        const isVehicleEditDirty =
+          isEditingVehicle &&
+          (editVehiclePlate !== (selectedVehicle.plateNumber || '') ||
+            editVehicleType !== selectedVehicle.type ||
+            editVehicleCapacity !==
+              (selectedVehicle.capacity != null ? String(selectedVehicle.capacity) : '1') ||
+            JSON.stringify(editVehicleTerrainCapabilities) !==
+              JSON.stringify(selectedVehicle.terrainCapabilities || []) ||
+            editVehicleStatus !== (selectedVehicle.status || 'AVAILABLE') ||
+            editVehicleTeamId !== origVehicleTeamId ||
+            editVehicleDescription !== (selectedVehicle.description || ''));
+
         return (
-          <div
-            className={`team-drawer-backdrop ${isVehicleDrawerClosing ? 'closing' : 'open'}`}
-            onClick={handleCloseVehicleDetail}
-          >
-            <div
-              className={`team-drawer-container ${isVehicleDrawerClosing ? 'closing' : 'open'}`}
-              style={{ width: 720, maxWidth: '94vw' }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Header Drawer */}
-              <div className="team-drawer-header">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <div
-                    className="kpi-icon-squircle blue"
-                    style={{
-                      width: 44,
-                      height: 44,
-                      borderRadius: 12,
-                      background: '#eff6ff',
-                      color: '#0284c7',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0,
-                    }}
+          <DetailSheet
+            open
+            onOpenChange={(open) => {
+              if (!open && !transferVehicleTarget && !deleteConfirmTarget) {
+                setEditVehicleTarget(null);
+                handleCloseVehicleDetail();
+              }
+            }}
+            size="xl"
+            icon={getVehicleIcon(selectedVehicle.type, 18)}
+            title={
+              isEditingVehicle
+                ? `Chỉnh sửa phương tiện: ${selectedVehicle.plateNumber}`
+                : getVehicleTypeLabel(selectedVehicle.type)
+            }
+            saveBar={
+              isEditingVehicle
+                ? {
+                    dirty: isVehicleEditDirty,
+                    saving: isUpdatingVehicle,
+                    onSave: () => handleSaveEditVehicle(),
+                    onDiscard: () => handleOpenEditVehicle(selectedVehicle),
+                    saveLabel: 'Lưu phương tiện',
+                  }
+                : undefined
+            }
+            badges={
+              <>
+                <span
+                  style={{
+                    fontFamily: 'monospace',
+                    fontWeight: 800,
+                    fontSize: 12,
+                    color: 'var(--dm-blue-text)',
+                    background: 'var(--dm-blue-bg)',
+                    border: '1px solid var(--dm-blue-border)',
+                    padding: '2px 8px',
+                    borderRadius: 6,
+                  }}
+                >
+                  {selectedVehicle.plateNumber}
+                </span>
+                <span
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '2px 8px',
+                    borderRadius: 12,
+                    background: vStatusMeta.bg,
+                    color: vStatusMeta.color,
+                    border: `1px solid ${vStatusMeta.border}`,
+                  }}
+                >
+                  <span
+                    className="live-dot"
+                    style={{ width: 6, height: 6, borderRadius: '50%', background: vStatusMeta.dot }}
+                  />
+                  <span>{vStatusMeta.label}</span>
+                </span>
+              </>
+            }
+            description={`Mã tài sản: ${selectedVehicle._id.slice(-8).toUpperCase()}`}
+            footer={
+              isEditingVehicle ? (
+                <>
+                  <span style={{ fontSize: 12, color: 'var(--dm-text-muted)', fontWeight: 500 }}>
+                    Thay đổi thông tin bên trên để hiện thanh lưu thay đổi
+                  </span>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="coordination-action-btn outline"
+                      disabled={isUpdatingVehicle}
+                      onClick={() => setEditVehicleTarget(null)}
+                    >
+                      Quay lại xem chi tiết
+                    </button>
+                    <button
+                      type="button"
+                      className="coordination-action-btn primary"
+                      disabled={isUpdatingVehicle}
+                      onClick={() => {
+                        setEditVehicleTarget(null);
+                        handleCloseVehicleDetail();
+                      }}
+                    >
+                      Đóng hồ sơ
+                    </button>
+                  </div>
+                </>
+              ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%' }}>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="coordination-action-btn outline"
+                    onClick={() => handleOpenEditVehicle(selectedVehicle)}
+                    style={{ color: 'var(--dm-blue-text)', borderColor: 'var(--dm-blue-border)' }}
+                    title="Chỉnh sửa thông số kỹ thuật, tải trọng, biển số hoặc trang bị đi kèm"
                   >
-                    {getVehicleIcon(selectedVehicle.type, 22)}
+                    <Pencil size={14} />
+                    <span>Chỉnh Sửa</span>
+                  </button>
+
+                  {(selectedVehicle.assignedTeam || selectedVehicle.teamId) && (
+                    <button
+                      type="button"
+                      className="coordination-action-btn outline"
+                      onClick={() => {
+                        const tName =
+                          selectedVehicle.assignedTeam?.name ||
+                          rescueTeams.find((t) => t._id === selectedVehicle.teamId)?.name;
+                        setDeleteConfirmTarget({
+                          type: 'UNASSIGN_VEHICLE',
+                          id: selectedVehicle._id,
+                          name: selectedVehicle.plateNumber,
+                          teamName: tName,
+                        });
+                      }}
+                      style={{ color: 'var(--dm-amber-text)', borderColor: 'var(--dm-amber-border)' }}
+                      title="Rút xe ra khỏi đội về Kho tổng dự trữ (Không xóa xe)"
+                    >
+                      <LogOut size={14} />
+                      <span>Rút Về Kho Tổng</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className="coordination-action-btn outline"
+                    onClick={() => {
+                      setTransferVehicleTarget(selectedVehicle);
+                      setTransferNewTeamId(
+                        selectedVehicle.assignedTeam?._id ||
+                          (typeof selectedVehicle.teamId === 'string' ? selectedVehicle.teamId : '') ||
+                          ''
+                      );
+                    }}
+                    style={{ color: 'var(--dm-blue-text)', borderColor: 'var(--dm-blue-border)' }}
+                    title="Điều chuyển hoặc biên chế xe"
+                  >
+                    <ArrowRightLeft size={14} />
+                    <span>
+                      {selectedVehicle.assignedTeam || selectedVehicle.teamId
+                        ? 'Điều Chuyển Đội'
+                        : 'Biên Chế Vào Đội'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="coordination-action-btn outline"
+                    onClick={() =>
+                      setDeleteConfirmTarget({
+                        type: 'DELETE_VEHICLE',
+                        id: selectedVehicle._id,
+                        name: selectedVehicle.plateNumber,
+                      })
+                    }
+                    style={{ color: '#ef4444', borderColor: 'var(--dm-red-border)' }}
+                    title="Xóa vĩnh viễn phương tiện (Thanh lý tài sản)"
+                  >
+                    <Trash2 size={14} />
+                    <span>Thanh Lý Xe</span>
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'flex-end',
+                    borderTop: '1px solid var(--border)',
+                    paddingTop: 8,
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="coordination-action-btn primary"
+                    onClick={handleCloseVehicleDetail}
+                    style={{ minWidth: 120, justifyContent: 'center' }}
+                  >
+                    Đóng hồ sơ
+                  </button>
+                </div>
+              </div>
+              )
+            }
+          >
+            {isEditingVehicle ? (
+              <form
+                onSubmit={handleSaveEditVehicle}
+                className="rd-drawer-content"
+                style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+              >
+                <div className="executive-modal-field">
+                  <label className="executive-modal-label">Biển số / Định danh phương tiện (*)</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="VD: 43C-XP-999 hoặc 43-CANO-02"
+                    className="executive-modal-input"
+                    value={editVehiclePlate}
+                    onChange={(e) => setEditVehiclePlate(e.target.value)}
+                  />
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="executive-modal-field">
+                    <label className="executive-modal-label">Chủng loại phương tiện</label>
+                    <select
+                      className="executive-modal-select"
+                      value={editVehicleType}
+                      onChange={(e) => setEditVehicleType(e.target.value as any)}
+                    >
+                      <VehicleTypeSelectOptions />
+                    </select>
                   </div>
 
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                      <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0f172a' }}>
-                        {getVehicleTypeLabel(selectedVehicle.type)}
-                      </h3>
-                      <span
-                        style={{
-                          fontFamily: 'monospace',
-                          fontWeight: 800,
-                          fontSize: 12.5,
-                          color: '#0369a1',
-                          background: '#e0f2fe',
-                          border: '1px solid #bae6fd',
-                          padding: '2px 8px',
-                          borderRadius: 6,
-                        }}
-                      >
-                        {selectedVehicle.plateNumber}
-                      </span>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
-                      <span
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          padding: '2px 8px',
-                          borderRadius: 12,
-                          background: vStatusMeta.bg,
-                          color: vStatusMeta.color,
-                          border: `1px solid ${vStatusMeta.border}`,
-                        }}
-                      >
-                        <span className="live-dot" style={{ width: 6, height: 6, borderRadius: '50%', background: vStatusMeta.dot }} />
-                        <span>{vStatusMeta.label}</span>
-                      </span>
-
-                      <span style={{ fontSize: 12, color: '#64748b' }}>
-                        Mã tài sản: {selectedVehicle._id.slice(-8).toUpperCase()}
-                      </span>
-                    </div>
+                  <div className="executive-modal-field">
+                    <label className="executive-modal-label">Sức chở tối đa (Người) (*)</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="VD: 6"
+                      className={`executive-modal-input${showEditCapacityError ? ' executive-modal-input-error' : ''}`}
+                      value={editVehicleCapacity}
+                      onChange={(e) => setEditVehicleCapacity(e.target.value.replace(/\D/g, ''))}
+                      onBlur={() => setEditCapacityTouched(true)}
+                    />
+                    <span
+                      style={{
+                        fontSize: 11.5,
+                        color: showEditCapacityError ? 'var(--dm-red-text)' : 'var(--dm-text-muted)',
+                        fontWeight: showEditCapacityError ? 500 : 400,
+                        marginTop: 4,
+                        display: 'block',
+                      }}
+                    >
+                      {showEditCapacityError
+                        ? editCapacityError
+                        : `Cho phép ${getMinVehicleCapacity(editVehicleType)}–${MAX_VEHICLE_CAPACITY} người`}
+                    </span>
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  className="executive-toggle-btn"
-                  onClick={handleCloseVehicleDetail}
-                  title="Đóng hồ sơ (ESC)"
-                >
-                  <X size={16} />
-                </button>
-              </div>
+                <VehicleTerrainSelector
+                  value={editVehicleTerrainCapabilities}
+                  onChange={setEditVehicleTerrainCapabilities}
+                />
 
-              {/* Body Drawer - Redesigned (Bố cục phẳng thoáng sạch, loại bỏ card lồng card) */}
-              <div className="rd-drawer-content">
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="executive-modal-field">
+                    <label className="executive-modal-label">Trạng thái trực chiến</label>
+                    <select
+                      className="executive-modal-select"
+                      value={editVehicleStatus}
+                      onChange={(e) => setEditVehicleStatus(e.target.value as any)}
+                    >
+                      <option value="AVAILABLE">🟢 Sẵn sàng xuất kích</option>
+                      <option value="IN_USE">🟡 Đang làm nhiệm vụ</option>
+                      <option value="MAINTENANCE">🔴 Bảo dưỡng / Hỏng hóc</option>
+                      <option value="INACTIVE">⚪ Tạm ngưng hoạt động</option>
+                    </select>
+                  </div>
+
+                  <div className="executive-modal-field">
+                    <label className="executive-modal-label">Đội cứu hộ biên chế</label>
+                    <select
+                      className="executive-modal-select"
+                      value={editVehicleTeamId}
+                      onChange={(e) => setEditVehicleTeamId(e.target.value)}
+                    >
+                      <option value="">📦 Kho tổng dự trữ (Chưa biên chế)</option>
+                      {rescueTeams.map((team) => (
+                        <option key={team._id} value={team._id}>
+                          {team.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="executive-modal-field">
+                  <label className="executive-modal-label">Mô tả quy cách kỹ thuật &amp; Trang bị đi kèm</label>
+                  <textarea
+                    rows={4}
+                    placeholder="Mô tả công suất máy, tời kéo cứu hộ, ống thở chống ngập..."
+                    className="executive-modal-textarea"
+                    value={editVehicleDescription}
+                    onChange={(e) => setEditVehicleDescription(e.target.value)}
+                  />
+                </div>
+              </form>
+            ) : (
+            /* Body Drawer - Redesigned (Bố cục phẳng thoáng sạch, loại bỏ card lồng card) */
+            <div className="rd-drawer-content">
                 {/* 1. Thanh tóm tắt thông số ngang đồng nhất (Single seamless bar) */}
                 <div className="rd-metrics-bar">
                   <div className="rd-metric-cell">
@@ -4661,7 +5029,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     <span
                       className="rd-metric-val"
                       style={{
-                        color: assignedTeamObj ? '#0284c7' : '#d97706',
+                        color: assignedTeamObj ? 'var(--dm-blue-text)' : 'var(--dm-amber-text)',
                       }}
                     >
                       {assignedTeamObj ? 'Đã biên chế' : 'Kho Tổng'}
@@ -4682,12 +5050,12 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   <div className="rd-property-grid">
                     <div className="rd-property-item">
                       <span className="rd-property-label">Đội cứu hộ biên chế</span>
-                      <span className="rd-property-val" style={{ color: '#0369a1' }}>
+                      <span className="rd-property-val" style={{ color: 'var(--dm-blue-text)' }}>
                         {assignedTeamObj?.name || '📦 Kho Tổng Cứu Trợ (Chưa biên chế)'}
                       </span>
                       {teamLeaderName && (
-                        <span style={{ fontSize: 12, color: '#64748b', fontWeight: 500, marginTop: 2 }}>
-                          Chỉ huy: <strong style={{ color: '#1e293b' }}>{teamLeaderName}</strong>
+                        <span style={{ fontSize: 12, color: 'var(--dm-text-muted)', fontWeight: 500, marginTop: 2 }}>
+                          Chỉ huy: <strong style={{ color: 'var(--dm-text-body)' }}>{teamLeaderName}</strong>
                         </span>
                       )}
                     </div>
@@ -4702,7 +5070,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: 6,
-                              color: '#0284c7',
+                              color: 'var(--dm-blue-text)',
                               textDecoration: 'none',
                               fontWeight: 800,
                               fontFamily: 'monospace',
@@ -4716,8 +5084,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                               style={{
                                 fontSize: 10.5,
                                 fontWeight: 700,
-                                background: '#e0f2fe',
-                                color: '#0369a1',
+                                background: 'var(--dm-blue-bg)',
+                                color: 'var(--dm-blue-text)',
                                 padding: '1px 6px',
                                 borderRadius: 4,
                               }}
@@ -4726,7 +5094,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             </span>
                           </a>
                         ) : (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#64748b', fontSize: 12.5 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--dm-text-muted)', fontSize: 12.5 }}>
                             <Phone size={13} />
                             <span>1800-1199 (Tổng đài SOS)</span>
                           </span>
@@ -4756,8 +5124,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             onClick={() => onOpenMap()}
                             style={{
                               border: 'none',
-                              background: '#eff6ff',
-                              color: '#0284c7',
+                              background: 'var(--dm-blue-bg)',
+                              color: 'var(--dm-blue-text)',
                               fontSize: 11,
                               fontWeight: 700,
                               padding: '2px 8px',
@@ -4790,266 +5158,10 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   </div>
                 </div>
               </div>
-
-              {/* Footer Drawer */}
-              <div className="team-drawer-footer" style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'stretch' }}>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                  {/* Chỉnh sửa thông tin phương tiện */}
-                  <button
-                    type="button"
-                    className="coordination-action-btn outline"
-                    onClick={() => handleOpenEditVehicle(selectedVehicle)}
-                    style={{ color: '#0284c7', borderColor: '#bae6fd' }}
-                    title="Chỉnh sửa thông số kỹ thuật, tải trọng, biển số hoặc trang bị đi kèm"
-                  >
-                    <Pencil size={14} />
-                    <span>Chỉnh Sửa</span>
-                  </button>
-
-                  {/* Rút khỏi đội */}
-                  {(selectedVehicle.assignedTeam || selectedVehicle.teamId) && (
-                    <button
-                      type="button"
-                      className="coordination-action-btn outline"
-                      onClick={() => {
-                        const tName =
-                          selectedVehicle.assignedTeam?.name ||
-                          rescueTeams.find((t) => t._id === selectedVehicle.teamId)?.name;
-                        setDeleteConfirmTarget({
-                          type: 'UNASSIGN_VEHICLE',
-                          id: selectedVehicle._id,
-                          name: selectedVehicle.plateNumber,
-                          teamName: tName,
-                        });
-                      }}
-                      style={{ color: '#d97706', borderColor: '#fde68a' }}
-                      title="Rút xe ra khỏi đội về Kho tổng dự trữ (Không xóa xe)"
-                    >
-                      <LogOut size={14} />
-                      <span>Rút Về Kho Tổng</span>
-                    </button>
-                  )}
-
-                  {/* Điều chuyển đội */}
-                  <button
-                    type="button"
-                    className="coordination-action-btn outline"
-                    onClick={() => {
-                      setTransferVehicleTarget(selectedVehicle);
-                      setTransferNewTeamId(
-                        selectedVehicle.assignedTeam?._id ||
-                        (typeof selectedVehicle.teamId === 'string' ? selectedVehicle.teamId : '') ||
-                        ''
-                      );
-                    }}
-                    style={{ color: '#0284c7', borderColor: '#bae6fd' }}
-                    title="Điều chuyển hoặc biên chế xe"
-                  >
-                    <ArrowRightLeft size={14} />
-                    <span>
-                      {selectedVehicle.assignedTeam || selectedVehicle.teamId
-                        ? 'Điều Chuyển Đội'
-                        : 'Biên Chế Vào Đội'}
-                    </span>
-                  </button>
-
-                  {/* Xóa vĩnh viễn */}
-                  <button
-                    type="button"
-                    className="coordination-action-btn outline"
-                    onClick={() =>
-                      setDeleteConfirmTarget({
-                        type: 'DELETE_VEHICLE',
-                        id: selectedVehicle._id,
-                        name: selectedVehicle.plateNumber,
-                      })
-                    }
-                    style={{ color: '#ef4444', borderColor: '#fca5a5' }}
-                    title="Xóa vĩnh viễn phương tiện (Thanh lý tài sản)"
-                  >
-                    <Trash2 size={14} />
-                    <span>Thanh Lý Xe</span>
-                  </button>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'flex-end', borderTop: '1px solid #f1f5f9', paddingTop: 8 }}>
-                  <button
-                    type="button"
-                    className="coordination-action-btn primary"
-                    onClick={handleCloseVehicleDetail}
-                    style={{ minWidth: 120, justifyContent: 'center' }}
-                  >
-                    Đóng hồ sơ
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
+            )}
+          </DetailSheet>
         );
       })()}
-
-      {/* MODAL: CHỈNH SỬA HỒ SƠ PHƯƠNG TIỆN CƠ ĐỘNG */}
-      {editVehicleTarget && (
-        <div className="executive-modal-backdrop" onClick={() => !isUpdatingVehicle && setEditVehicleTarget(null)}>
-          <div className="executive-modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 540 }}>
-            <div className="executive-modal-header" style={{ background: '#f0f9ff', borderBottom: '1px solid #bae6fd' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div
-                  style={{
-                    width: 36,
-                    height: 36,
-                    borderRadius: 10,
-                    background: '#e0f2fe',
-                    color: '#0284c7',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Pencil size={18} />
-                </div>
-                <div>
-                  <h3 className="executive-modal-title" style={{ color: '#0369a1' }}>
-                    Chỉnh Sửa Hồ Sơ Phương Tiện
-                  </h3>
-                  <p style={{ margin: 0, fontSize: 12, color: '#0284c7' }}>
-                    Cập nhật biển số, sức chở, trạng thái trực chiến và đơn vị biên chế
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="executive-modal-close"
-                onClick={() => !isUpdatingVehicle && setEditVehicleTarget(null)}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveEditVehicle}>
-              <div className="executive-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div className="executive-modal-field">
-                  <label className="executive-modal-label">Biển số / Định danh phương tiện (*)</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="VD: 43C-XP-999 hoặc 43-CANO-02"
-                    className="executive-modal-input"
-                    value={editVehiclePlate}
-                    onChange={(e) => setEditVehiclePlate(e.target.value)}
-                  />
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <div className="executive-modal-field">
-                    <label className="executive-modal-label">Chủng loại phương tiện</label>
-                    <select
-                      className="executive-modal-select"
-                      value={editVehicleType}
-                      onChange={(e) => setEditVehicleType(e.target.value as any)}
-                    >
-                      <VehicleTypeSelectOptions />
-                    </select>
-                  </div>
-
-                  <div className="executive-modal-field">
-                    <label className="executive-modal-label">Sức chở tối đa (Người) (*)</label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="VD: 6"
-                      className={`executive-modal-input${showEditCapacityError ? ' executive-modal-input-error' : ''}`}
-                      value={editVehicleCapacity}
-                      onChange={(e) => setEditVehicleCapacity(e.target.value.replace(/\D/g, ''))}
-                      onBlur={() => setEditCapacityTouched(true)}
-                    />
-                    <span
-                      style={{
-                        fontSize: 11.5,
-                        color: showEditCapacityError ? '#dc2626' : '#64748b',
-                        fontWeight: showEditCapacityError ? 500 : 400,
-                        marginTop: 4,
-                        display: 'block',
-                      }}
-                    >
-                      {showEditCapacityError
-                        ? editCapacityError
-                        : `Cho phép ${getMinVehicleCapacity(editVehicleType)}–${MAX_VEHICLE_CAPACITY} người`}
-                    </span>
-                  </div>
-                </div>
-
-                <VehicleTerrainSelector
-                  value={editVehicleTerrainCapabilities}
-                  onChange={setEditVehicleTerrainCapabilities}
-                />
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <div className="executive-modal-field">
-                    <label className="executive-modal-label">Trạng thái trực chiến</label>
-                    <select
-                      className="executive-modal-select"
-                      value={editVehicleStatus}
-                      onChange={(e) => setEditVehicleStatus(e.target.value as any)}
-                    >
-                      <option value="AVAILABLE">🟢 Sẵn sàng xuất kích</option>
-                      <option value="IN_USE">🟡 Đang làm nhiệm vụ</option>
-                      <option value="MAINTENANCE">🔴 Bảo dưỡng / Hỏng hóc</option>
-                      <option value="INACTIVE">⚪ Tạm ngưng hoạt động</option>
-                    </select>
-                  </div>
-
-                  <div className="executive-modal-field">
-                    <label className="executive-modal-label">Đội cứu hộ biên chế</label>
-                    <select
-                      className="executive-modal-select"
-                      value={editVehicleTeamId}
-                      onChange={(e) => setEditVehicleTeamId(e.target.value)}
-                    >
-                      <option value="">📦 Kho tổng dự trữ (Chưa biên chế)</option>
-                      {rescueTeams.map((team) => (
-                        <option key={team._id} value={team._id}>
-                          {team.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="executive-modal-field">
-                  <label className="executive-modal-label">Mô tả quy cách kỹ thuật &amp; Trang bị đi kèm</label>
-                  <textarea
-                    rows={3}
-                    placeholder="Mô tả công suất máy, tời kéo cứu hộ, ống thở chống ngập..."
-                    className="executive-modal-textarea"
-                    value={editVehicleDescription}
-                    onChange={(e) => setEditVehicleDescription(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="executive-modal-footer">
-                <button
-                  type="button"
-                  className="coordination-action-btn outline"
-                  onClick={() => setEditVehicleTarget(null)}
-                  disabled={isUpdatingVehicle}
-                >
-                  Hủy bỏ
-                </button>
-                <button
-                  type="submit"
-                  disabled={isUpdatingVehicle}
-                  className="coordination-action-btn primary"
-                >
-                  <Check size={15} />
-                  <span>{isUpdatingVehicle ? 'Đang lưu...' : 'Lưu Thay Đổi'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* MODAL 2: THÊM PHƯƠNG TIỆN MỚI */}
       {isCreateVehicleOpen && (
@@ -5058,7 +5170,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
             <div className="executive-modal-header">
               <div>
                 <h3 className="executive-modal-title">Thêm Phương Tiện Cơ Động Mới</h3>
-                <p style={{ margin: 0, fontSize: 12, color: '#64748b' }}>
+                <p style={{ margin: 0, fontSize: 12, color: 'var(--dm-text-muted)' }}>
                   Đăng ký phương tiện cứu hộ vào cơ số quản lý tác chiến
                 </p>
               </div>
@@ -5118,7 +5230,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     <span
                       style={{
                         fontSize: 11.5,
-                        color: showNewCapacityError ? '#dc2626' : '#64748b',
+                        color: showNewCapacityError ? 'var(--dm-red-text)' : 'var(--dm-text-muted)',
                         fontWeight: showNewCapacityError ? 500 : 400,
                         marginTop: 4,
                         display: 'block',
@@ -5191,14 +5303,14 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
         <div className="executive-modal-backdrop" onClick={() => setIsCreateEquipmentOpen(false)}>
           <div className="executive-modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 580 }}>
             <div className="executive-modal-header" style={{
-              background: '#f0f9ff',
-              borderBottom: '1px solid #bae6fd'
+              background: 'var(--dm-blue-bg)',
+              borderBottom: '1px solid var(--dm-blue-border)'
             }}>
               <div>
-                <h3 className="executive-modal-title" style={{ color: '#0369a1' }}>
+                <h3 className="executive-modal-title" style={{ color: 'var(--dm-blue-text)' }}>
                   {eqSupplyType === 'CONSUMABLE' ? '📦 Nhập Kho Nhu Yếu Phẩm' : '🛠️ Thêm Thiết Bị Cứu Hộ Mới'}
                 </h3>
-                <p style={{ margin: 0, fontSize: 12, color: '#0284c7' }}>
+                <p style={{ margin: 0, fontSize: 12, color: 'var(--dm-blue-text)' }}>
                   {eqSupplyType === 'CONSUMABLE'
                     ? 'Nhập mới cơ số lương thực, nước sạch, dược phẩm, nhu yếu phẩm phục vụ cứu trợ'
                     : 'Nhập mới trang thiết bị cứu hộ chuyên dụng cho Đội hoặc lưu Kho tổng dự trữ'}
@@ -5218,11 +5330,11 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                 {/* 0. Chuyển đổi phân loại mặt hàng nhập kho */}
                 <div style={{
                   display: 'flex',
-                  background: '#f1f5f9',
+                  background: 'var(--dm-surface-muted)',
                   padding: 4,
                   borderRadius: 10,
                   gap: 6,
-                  border: '1px solid #e2e8f0'
+                  border: '1px solid var(--dm-border)'
                 }}>
                   <button
                     type="button"
@@ -5248,8 +5360,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: 6,
-                      background: eqSupplyType !== 'CONSUMABLE' ? '#ffffff' : 'transparent',
-                      color: eqSupplyType !== 'CONSUMABLE' ? '#16a34a' : '#64748b',
+                      background: eqSupplyType !== 'CONSUMABLE' ? 'var(--dm-surface)' : 'transparent',
+                      color: eqSupplyType !== 'CONSUMABLE' ? 'var(--dm-green-text)' : 'var(--dm-text-muted)',
                       boxShadow: eqSupplyType !== 'CONSUMABLE' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
                       transition: 'all 0.15s ease',
                     }}
@@ -5283,8 +5395,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: 6,
-                      background: eqSupplyType === 'CONSUMABLE' ? '#ffffff' : 'transparent',
-                      color: eqSupplyType === 'CONSUMABLE' ? '#d97706' : '#64748b',
+                      background: eqSupplyType === 'CONSUMABLE' ? 'var(--dm-surface)' : 'transparent',
+                      color: eqSupplyType === 'CONSUMABLE' ? 'var(--dm-amber-text)' : 'var(--dm-text-muted)',
                       boxShadow: eqSupplyType === 'CONSUMABLE' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
                       transition: 'all 0.15s ease',
                     }}
@@ -5315,7 +5427,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       </option>
                     ))}
                   </select>
-                  <p style={{ margin: '4px 0 0', fontSize: 11.5, color: '#64748b', lineHeight: 1.4 }}>
+                  <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--dm-text-muted)', lineHeight: 1.4 }}>
                     {eqSupplyType === 'CONSUMABLE'
                       ? '💡 Mặc định lưu Kho tổng để điều phối chung; chỉ chọn Đội nếu hàng cứu trợ được chuyển thẳng đến trạm dã chiến của đội đó.'
                       : '💡 Chọn Đội tiếp nhận trực tiếp hoặc lưu Kho tổng dự trữ để sẵn sàng điều chuyển khi có lệnh.'}
@@ -5444,7 +5556,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     <span
                       style={{
                         fontSize: 11.5,
-                        color: showEqQuantityError ? '#dc2626' : '#64748b',
+                        color: showEqQuantityError ? 'var(--dm-red-text)' : 'var(--dm-text-muted)',
                         fontWeight: showEqQuantityError ? 500 : 400,
                         marginTop: 4,
                         display: 'block',
@@ -5474,7 +5586,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       <span
                         style={{
                           fontSize: 11.5,
-                          color: showEqMinThresholdError ? '#dc2626' : '#64748b',
+                          color: showEqMinThresholdError ? 'var(--dm-red-text)' : 'var(--dm-text-muted)',
                           fontWeight: showEqMinThresholdError ? 500 : 400,
                           marginTop: 4,
                           display: 'block',
@@ -5588,13 +5700,11 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
             <div
               className="executive-modal-header"
               style={{
-                borderBottom:
-                  deleteConfirmTarget.type === 'UNASSIGN_VEHICLE' || deleteConfirmTarget.type === 'UNASSIGN_EQUIPMENT'
-                    ? '1px solid #fef3c7'
-                    : '1px solid #fee2e2',
-                background:
-                  deleteConfirmTarget.type === 'UNASSIGN_VEHICLE' || deleteConfirmTarget.type === 'UNASSIGN_EQUIPMENT'
-                    ? '#fffbeb'
+                borderBottom: deleteConfirmTarget.type === 'UNASSIGN_VEHICLE' || deleteConfirmTarget.type === 'UNASSIGN_EQUIPMENT'
+                    ? '1px solid var(--dm-amber-border)'
+                    : '1px solid var(--dm-red-border)',
+                background: deleteConfirmTarget.type === 'UNASSIGN_VEHICLE' || deleteConfirmTarget.type === 'UNASSIGN_EQUIPMENT'
+                    ? 'var(--dm-amber-bg)'
                     : '#fff5f5',
               }}
             >
@@ -5604,21 +5714,18 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     width: 36,
                     height: 36,
                     borderRadius: '50%',
-                    background:
-                      deleteConfirmTarget.type === 'UNASSIGN_VEHICLE' || deleteConfirmTarget.type === 'UNASSIGN_EQUIPMENT'
-                        ? '#fef3c7'
-                        : '#fef2f2',
-                    border:
-                      deleteConfirmTarget.type === 'UNASSIGN_VEHICLE' || deleteConfirmTarget.type === 'UNASSIGN_EQUIPMENT'
-                        ? '1px solid #fde68a'
-                        : '1px solid #fecaca',
+                    background: deleteConfirmTarget.type === 'UNASSIGN_VEHICLE' || deleteConfirmTarget.type === 'UNASSIGN_EQUIPMENT'
+                        ? 'var(--dm-amber-bg)'
+                        : 'var(--dm-red-bg)',
+                    border: deleteConfirmTarget.type === 'UNASSIGN_VEHICLE' || deleteConfirmTarget.type === 'UNASSIGN_EQUIPMENT'
+                        ? '1px solid var(--dm-amber-border)'
+                        : '1px solid var(--dm-red-border)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    color:
-                      deleteConfirmTarget.type === 'UNASSIGN_VEHICLE' || deleteConfirmTarget.type === 'UNASSIGN_EQUIPMENT'
-                        ? '#b45309'
-                        : '#dc2626',
+                    color: deleteConfirmTarget.type === 'UNASSIGN_VEHICLE' || deleteConfirmTarget.type === 'UNASSIGN_EQUIPMENT'
+                        ? 'var(--dm-amber-text)'
+                        : 'var(--dm-red-text)',
                     flexShrink: 0,
                   }}
                 >
@@ -5632,10 +5739,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   <h3
                     className="executive-modal-title"
                     style={{
-                      color:
-                        deleteConfirmTarget.type === 'UNASSIGN_VEHICLE' || deleteConfirmTarget.type === 'UNASSIGN_EQUIPMENT'
-                          ? '#92400e'
-                          : '#991b1b',
+                      color: deleteConfirmTarget.type === 'UNASSIGN_VEHICLE' || deleteConfirmTarget.type === 'UNASSIGN_EQUIPMENT'
+                          ? 'var(--dm-amber-text)'
+                          : 'var(--dm-red-text)',
                       fontSize: 16,
                     }}
                   >
@@ -5651,10 +5757,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     style={{
                       margin: 0,
                       fontSize: 12,
-                      color:
-                        deleteConfirmTarget.type === 'UNASSIGN_VEHICLE' || deleteConfirmTarget.type === 'UNASSIGN_EQUIPMENT'
-                          ? '#b45309'
-                          : '#b91c1c',
+                      color: deleteConfirmTarget.type === 'UNASSIGN_VEHICLE' || deleteConfirmTarget.type === 'UNASSIGN_EQUIPMENT'
+                          ? 'var(--dm-amber-text)'
+                          : 'var(--dm-red-text)',
                     }}
                   >
                     {deleteConfirmTarget.type === 'UNASSIGN_VEHICLE' || deleteConfirmTarget.type === 'UNASSIGN_EQUIPMENT'
@@ -5672,19 +5777,19 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
               </button>
             </div>
 
-            <div className="executive-modal-body" style={{ padding: '20px 24px', fontSize: 13.5, color: '#334155', lineHeight: 1.6 }}>
+            <div className="executive-modal-body" style={{ padding: '20px 24px', fontSize: 13.5, color: 'var(--dm-text-secondary)', lineHeight: 1.6 }}>
               {deleteConfirmTarget.type === 'UNASSIGN_VEHICLE' ? (
                 <>
-                  Bạn có chắc chắn muốn rút phương tiện <strong style={{ color: '#0f172a' }}>"{deleteConfirmTarget.name}"</strong> ra khỏi {deleteConfirmTarget.teamName ? <strong>đội "{deleteConfirmTarget.teamName}"</strong> : 'đội cứu hộ'} không?
+                  Bạn có chắc chắn muốn rút phương tiện <strong style={{ color: 'var(--dm-text-strong)' }}>"{deleteConfirmTarget.name}"</strong> ra khỏi {deleteConfirmTarget.teamName ? <strong>đội "{deleteConfirmTarget.teamName}"</strong> : 'đội cứu hộ'} không?
                   <div
                     style={{
                       marginTop: 12,
                       padding: '10px 14px',
                       borderRadius: 8,
-                      background: '#fefce8',
-                      border: '1px solid #fef08a',
+                      background: 'var(--dm-amber-bg)',
+                      border: '1px solid var(--dm-amber-border)',
                       fontSize: 12,
-                      color: '#854d0e',
+                      color: 'var(--dm-amber-text)',
                       lineHeight: 1.5,
                     }}
                   >
@@ -5693,16 +5798,16 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                 </>
               ) : deleteConfirmTarget.type === 'UNASSIGN_EQUIPMENT' ? (
                 <>
-                  Bạn có chắc chắn muốn thu hồi trang bị / vật tư <strong style={{ color: '#0f172a' }}>"{deleteConfirmTarget.name}"</strong> ra khỏi {deleteConfirmTarget.teamName ? <strong>đội "{deleteConfirmTarget.teamName}"</strong> : 'đội cứu hộ'} về Kho Tổng Cứu Trợ SOS không?
+                  Bạn có chắc chắn muốn thu hồi trang bị / vật tư <strong style={{ color: 'var(--dm-text-strong)' }}>"{deleteConfirmTarget.name}"</strong> ra khỏi {deleteConfirmTarget.teamName ? <strong>đội "{deleteConfirmTarget.teamName}"</strong> : 'đội cứu hộ'} về Kho Tổng Cứu Trợ SOS không?
                   <div
                     style={{
                       marginTop: 12,
                       padding: '10px 14px',
                       borderRadius: 8,
-                      background: '#fefce8',
-                      border: '1px solid #fef08a',
+                      background: 'var(--dm-amber-bg)',
+                      border: '1px solid var(--dm-amber-border)',
                       fontSize: 12,
-                      color: '#854d0e',
+                      color: 'var(--dm-amber-text)',
                       lineHeight: 1.5,
                     }}
                   >
@@ -5712,16 +5817,16 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
               ) : (
                 <>
                   Bạn có chắc chắn muốn {deleteConfirmTarget.type === 'DELETE_VEHICLE' ? 'xóa vĩnh viễn phương tiện' : 'thanh lý và xóa vật tư'}{' '}
-                  <strong style={{ color: '#0f172a' }}>"{deleteConfirmTarget.name}"</strong> khỏi hệ thống?
+                  <strong style={{ color: 'var(--dm-text-strong)' }}>"{deleteConfirmTarget.name}"</strong> khỏi hệ thống?
                   <div
                     style={{
                       marginTop: 12,
                       padding: '10px 14px',
                       borderRadius: 8,
-                      background: '#fef2f2',
-                      border: '1px solid #fecaca',
+                      background: 'var(--dm-red-bg)',
+                      border: '1px solid var(--dm-red-border)',
                       fontSize: 12,
-                      color: '#991b1b',
+                      color: 'var(--dm-red-text)',
                       lineHeight: 1.5,
                     }}
                   >
@@ -5731,7 +5836,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
               )}
             </div>
 
-            <div className="executive-modal-footer" style={{ padding: '14px 24px', background: '#f8fafc', borderTop: '1px solid #e2e8f0' }}>
+            <div className="executive-modal-footer" style={{ padding: '14px 24px', background: 'var(--dm-surface-subtle)', borderTop: '1px solid var(--dm-border)' }}>
               <button
                 type="button"
                 disabled={isDeleting}
@@ -5780,29 +5885,29 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
       {transferVehicleTarget && (
         <div className="executive-modal-backdrop" onClick={() => !isTransferring && setTransferVehicleTarget(null)}>
           <div className="executive-modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 480, borderRadius: 16 }}>
-            <div className="executive-modal-header" style={{ borderBottom: '1px solid #e0f2fe', background: '#f0f9ff' }}>
+            <div className="executive-modal-header" style={{ borderBottom: '1px solid #e0f2fe', background: 'var(--dm-blue-bg)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <div
                   style={{
                     width: 36,
                     height: 36,
                     borderRadius: '50%',
-                    background: '#e0f2fe',
-                    border: '1px solid #bae6fd',
+                    background: 'var(--dm-blue-bg)',
+                    border: '1px solid var(--dm-blue-border)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    color: '#0284c7',
+                    color: 'var(--dm-blue-text)',
                     flexShrink: 0,
                   }}
                 >
                   <ArrowRightLeft size={18} />
                 </div>
                 <div>
-                  <h3 className="executive-modal-title" style={{ color: '#0369a1', fontSize: 16 }}>
+                  <h3 className="executive-modal-title" style={{ color: 'var(--dm-blue-text)', fontSize: 16 }}>
                     Điều Chuyển / Biên Chế Phương Tiện
                   </h3>
-                  <p style={{ margin: 0, fontSize: 12, color: '#0284c7' }}>
+                  <p style={{ margin: 0, fontSize: 12, color: 'var(--dm-blue-text)' }}>
                     Xe: <strong>{transferVehicleTarget.plateNumber}</strong> ({transferVehicleTarget.type})
                   </p>
                 </div>
@@ -5819,7 +5924,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
             <form onSubmit={handleExecuteTransfer} noValidate>
               <div className="executive-modal-body" style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div className="executive-modal-field">
-                  <label className="executive-modal-label" style={{ fontWeight: 700, color: transferVehicleError ? '#ef4444' : '#0f172a' }}>
+                  <label className="executive-modal-label" style={{ fontWeight: 700, color: transferVehicleError ? '#ef4444' : 'var(--dm-text-strong)' }}>
                     Đội cứu hộ tiếp nhận biên chế (*)
                   </label>
                   <select
@@ -5830,8 +5935,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       if (transferVehicleError) setTransferVehicleError('');
                     }}
                     style={{
-                      border: transferVehicleError ? '1.5px solid #ef4444' : '1px solid #cbd5e1',
-                      backgroundColor: transferVehicleError ? '#fef2f2' : '#ffffff',
+                      border: transferVehicleError ? '1.5px solid #ef4444' : '1px solid var(--dm-border-strong)',
+                      backgroundColor: transferVehicleError ? 'var(--dm-red-bg)' : 'var(--dm-surface)',
                       boxShadow: transferVehicleError ? '0 0 0 3px rgba(239, 68, 68, 0.15)' : undefined,
                       transition: 'all 0.2s ease',
                     }}
@@ -5856,10 +5961,10 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   style={{
                     padding: '10px 14px',
                     borderRadius: 8,
-                    background: '#f8fafc',
-                    border: '1px solid #e2e8f0',
+                    background: 'var(--dm-surface-subtle)',
+                    border: '1px solid var(--dm-border)',
                     fontSize: 12,
-                    color: '#64748b',
+                    color: 'var(--dm-text-muted)',
                     lineHeight: 1.5,
                   }}
                 >
@@ -5867,7 +5972,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                 </div>
               </div>
 
-              <div className="executive-modal-footer" style={{ padding: '14px 24px', background: '#f8fafc', borderTop: '1px solid #e2e8f0' }}>
+              <div className="executive-modal-footer" style={{ padding: '14px 24px', background: 'var(--dm-surface-subtle)', borderTop: '1px solid var(--dm-border)' }}>
                 <button
                   type="button"
                   disabled={isTransferring}
@@ -5921,7 +6026,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
             >
               <div
                 className="executive-modal-header"
-                style={{ borderBottom: '1px solid #bbf7d0', background: '#f0fdf4' }}
+                style={{ borderBottom: '1px solid var(--dm-green-border)', background: 'var(--dm-green-bg)' }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <div
@@ -5929,22 +6034,22 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       width: 38,
                       height: 38,
                       borderRadius: '50%',
-                      background: '#dcfce7',
-                      border: '1px solid #bbf7d0',
+                      background: 'var(--dm-green-bg)',
+                      border: '1px solid var(--dm-green-border)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: '#16a34a',
+                      color: 'var(--dm-green-text)',
                       flexShrink: 0,
                     }}
                   >
                     <ArrowRightLeft size={18} />
                   </div>
                   <div>
-                    <h3 className="executive-modal-title" style={{ color: '#166534', fontSize: 16 }}>
+                    <h3 className="executive-modal-title" style={{ color: 'var(--dm-green-text)', fontSize: 16 }}>
                       Biên Chế Phương Tiện Cho Đội Cứu Hộ
                     </h3>
-                    <p style={{ margin: 0, fontSize: 12, color: '#15803d' }}>
+                    <p style={{ margin: 0, fontSize: 12, color: 'var(--dm-green-text)' }}>
                       Cấp phương tiện tác chiến sẵn có từ Kho Tổng Dự Trữ cho Đội cơ động
                     </p>
                   </div>
@@ -5965,7 +6070,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                 >
                   {/* 1. Chọn Đội tiếp nhận */}
                   <div className="executive-modal-field">
-                    <label className="executive-modal-label" style={{ fontWeight: 700, color: '#0f172a' }}>
+                    <label className="executive-modal-label" style={{ fontWeight: 700, color: 'var(--dm-text-strong)' }}>
                       Đội cứu hộ tiếp nhận biên chế (*)
                     </label>
                     <select
@@ -5974,7 +6079,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       onChange={(e) => setAssignTargetTeamId(e.target.value)}
                       style={{
                         fontWeight: 700,
-                        borderColor: '#cbd5e1',
+                        borderColor: 'var(--dm-border-strong)',
                       }}
                     >
                       <option value="">-- Chọn đội cứu hộ tiếp nhận xe --</option>
@@ -5989,7 +6094,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   {/* 2. Danh sách phương tiện tại Kho Tổng */}
                   <div className="executive-modal-field">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                      <label className="executive-modal-label" style={{ fontWeight: 700, color: '#0f172a', margin: 0 }}>
+                      <label className="executive-modal-label" style={{ fontWeight: 700, color: 'var(--dm-text-strong)', margin: 0 }}>
                         Chọn phương tiện từ Kho Tổng / Dự Trữ ({unassignedVehicles.length} xe sẵn có)
                       </label>
                       {unassignedVehicles.length > 0 && (
@@ -5999,7 +6104,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           style={{
                             background: 'none',
                             border: 'none',
-                            color: '#0284c7',
+                            color: 'var(--dm-blue-text)',
                             fontSize: 12,
                             fontWeight: 700,
                             cursor: 'pointer',
@@ -6016,15 +6121,15 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         style={{
                           padding: '24px 16px',
                           borderRadius: 10,
-                          background: '#fefce8',
-                          border: '1px solid #fef08a',
+                          background: 'var(--dm-amber-bg)',
+                          border: '1px solid var(--dm-amber-border)',
                           textAlign: 'center',
-                          color: '#854d0e',
+                          color: 'var(--dm-amber-text)',
                           fontSize: 13,
                         }}
                       >
                         <p style={{ margin: 0, fontWeight: 700 }}>Kho Tổng hiện không còn phương tiện nào chưa phân công.</p>
-                        <p style={{ margin: '6px 0 12px', fontSize: 12, color: '#a16207' }}>
+                        <p style={{ margin: '6px 0 12px', fontSize: 12, color: 'var(--dm-amber-text)' }}>
                           Bạn có thể đăng ký phương tiện mới hoặc rút xe từ đội khác về kho trước khi biên chế.
                         </p>
                         <button
@@ -6051,13 +6156,13 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         style={{
                           maxHeight: 250,
                           overflowY: 'auto',
-                          border: '1px solid #e2e8f0',
+                          border: '1px solid var(--dm-border)',
                           borderRadius: 10,
                           padding: 6,
                           display: 'flex',
                           flexDirection: 'column',
                           gap: 6,
-                          background: '#f8fafc',
+                          background: 'var(--dm-surface-subtle)',
                         }}
                       >
                         {unassignedVehicles.map((veh) => {
@@ -6072,8 +6177,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                 gap: 12,
                                 padding: '10px 14px',
                                 borderRadius: 8,
-                                background: isSelected ? '#f0fdf4' : '#ffffff',
-                                border: isSelected ? '1.5px solid #86efac' : '1px solid #e2e8f0',
+                                background: isSelected ? 'var(--dm-green-bg)' : 'var(--dm-surface)',
+                                border: isSelected ? '1.5px solid var(--dm-green-border)' : '1px solid var(--dm-border)',
                                 cursor: 'pointer',
                                 transition: 'all 0.15s ease',
                               }}
@@ -6090,8 +6195,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                   width: 28,
                                   height: 28,
                                   borderRadius: 6,
-                                  background: isSelected ? '#dcfce7' : '#eff6ff',
-                                  color: isSelected ? '#16a34a' : '#0284c7',
+                                  background: isSelected ? 'var(--dm-green-bg)' : 'var(--dm-blue-bg)',
+                                  color: isSelected ? 'var(--dm-green-text)' : 'var(--dm-blue-text)',
                                   display: 'flex',
                                   alignItems: 'center',
                                   justifyContent: 'center',
@@ -6107,26 +6212,26 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                       fontFamily: 'monospace',
                                       fontWeight: 800,
                                       fontSize: 13,
-                                      color: '#0f172a',
-                                      background: '#f1f5f9',
+                                      color: 'var(--dm-text-strong)',
+                                      background: 'var(--dm-surface-muted)',
                                       padding: '1px 6px',
                                       borderRadius: 4,
                                     }}
                                   >
                                     {veh.plateNumber}
                                   </span>
-                                  <span style={{ fontWeight: 700, fontSize: 13, color: '#334155' }}>
+                                  <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--dm-text-secondary)' }}>
                                     {getVehicleTypeLabel(veh.type)}
                                   </span>
-                                  <span style={{ fontSize: 12, color: '#64748b' }}>
-                                    • Sức chở: <strong style={{ color: '#0f172a' }}>{veh.capacity}</strong> người
+                                  <span style={{ fontSize: 12, color: 'var(--dm-text-muted)' }}>
+                                    • Sức chở: <strong style={{ color: 'var(--dm-text-strong)' }}>{veh.capacity}</strong> người
                                   </span>
                                 </div>
                                 {veh.description && (
                                   <div
                                     style={{
                                       fontSize: 11.5,
-                                      color: '#64748b',
+                                      color: 'var(--dm-text-muted)',
                                       marginTop: 3,
                                       overflow: 'hidden',
                                       textOverflow: 'ellipsis',
@@ -6146,8 +6251,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
 
                   {/* 3. Ghi chú điều chuyển / biên chế */}
                   <div className="executive-modal-field">
-                    <label className="executive-modal-label" style={{ fontWeight: 700, color: '#0f172a' }}>
-                      Lý do / Quyết định biên chế <span style={{ fontWeight: 400, color: '#94a3b8' }}>(tùy chọn)</span>
+                    <label className="executive-modal-label" style={{ fontWeight: 700, color: 'var(--dm-text-strong)' }}>
+                      Lý do / Quyết định biên chế <span style={{ fontWeight: 400, color: 'var(--dm-text-muted)' }}>(tùy chọn)</span>
                     </label>
                     <input
                       type="text"
@@ -6161,7 +6266,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
 
                 <div
                   className="executive-modal-footer"
-                  style={{ padding: '14px 24px', background: '#f8fafc', borderTop: '1px solid #e2e8f0' }}
+                  style={{ padding: '14px 24px', background: 'var(--dm-surface-subtle)', borderTop: '1px solid var(--dm-border)' }}
                 >
                   <button
                     type="button"
@@ -6332,7 +6437,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                 >
                   {/* 1. Chọn Đội tiếp nhận */}
                   <div className="executive-modal-field">
-                    <label className="executive-modal-label" style={{ fontWeight: 700, color: '#0f172a' }}>
+                    <label className="executive-modal-label" style={{ fontWeight: 700, color: 'var(--dm-text-strong)' }}>
                       Đội cứu hộ tiếp nhận bàn giao (*)
                     </label>
                     <select
@@ -6341,7 +6446,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       onChange={(e) => setAssignEquipTargetTeamId(e.target.value)}
                       style={{
                         fontWeight: 700,
-                        borderColor: '#cbd5e1',
+                        borderColor: 'var(--dm-border-strong)',
                       }}
                     >
                       <option value="">-- Chọn đội cứu hộ tiếp nhận bàn giao --</option>
@@ -6354,7 +6459,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   </div>
 
                   {/* 2. Bộ lọc phân loại nhanh trong Modal */}
-                  <div style={{ display: 'flex', gap: 6, background: '#f1f5f9', padding: 4, borderRadius: 8 }}>
+                  <div style={{ display: 'flex', gap: 6, background: 'var(--dm-surface-muted)', padding: 4, borderRadius: 8 }}>
                     <button
                       type="button"
                       onClick={() => setAssignEquipSupplyType('ALL')}
@@ -6365,8 +6470,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         fontWeight: assignEquipSupplyType === 'ALL' ? 700 : 500,
                         borderRadius: 6,
                         border: 'none',
-                        background: assignEquipSupplyType === 'ALL' ? '#ffffff' : 'transparent',
-                        color: assignEquipSupplyType === 'ALL' ? '#0f172a' : '#64748b',
+                        background: assignEquipSupplyType === 'ALL' ? 'var(--dm-surface)' : 'transparent',
+                        color: assignEquipSupplyType === 'ALL' ? 'var(--dm-text-strong)' : 'var(--dm-text-muted)',
                         boxShadow: assignEquipSupplyType === 'ALL' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
                         cursor: 'pointer',
                         display: 'flex',
@@ -6388,8 +6493,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         fontWeight: assignEquipSupplyType === 'DURABLE' ? 700 : 500,
                         borderRadius: 6,
                         border: 'none',
-                        background: assignEquipSupplyType === 'DURABLE' ? '#ffffff' : 'transparent',
-                        color: assignEquipSupplyType === 'DURABLE' ? '#166534' : '#64748b',
+                        background: assignEquipSupplyType === 'DURABLE' ? 'var(--dm-surface)' : 'transparent',
+                        color: assignEquipSupplyType === 'DURABLE' ? 'var(--dm-green-text)' : 'var(--dm-text-muted)',
                         boxShadow: assignEquipSupplyType === 'DURABLE' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
                         cursor: 'pointer',
                         display: 'flex',
@@ -6411,8 +6516,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         fontWeight: assignEquipSupplyType === 'CONSUMABLE' ? 700 : 500,
                         borderRadius: 6,
                         border: 'none',
-                        background: assignEquipSupplyType === 'CONSUMABLE' ? '#ffffff' : 'transparent',
-                        color: assignEquipSupplyType === 'CONSUMABLE' ? '#b45309' : '#64748b',
+                        background: assignEquipSupplyType === 'CONSUMABLE' ? 'var(--dm-surface)' : 'transparent',
+                        color: assignEquipSupplyType === 'CONSUMABLE' ? 'var(--dm-amber-text)' : 'var(--dm-text-muted)',
                         boxShadow: assignEquipSupplyType === 'CONSUMABLE' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
                         cursor: 'pointer',
                         display: 'flex',
@@ -6429,7 +6534,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   {/* 3. Danh sách mặt hàng tại Kho Tổng */}
                   <div className="executive-modal-field">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                      <label className="executive-modal-label" style={{ fontWeight: 700, color: '#0f172a', margin: 0 }}>
+                      <label className="executive-modal-label" style={{ fontWeight: 700, color: 'var(--dm-text-strong)', margin: 0 }}>
                         Chọn mặt hàng từ Kho Tổng ({activeDepotList.length} mặt hàng sẵn có)
                       </label>
                       {activeDepotList.length > 0 && (
@@ -6439,7 +6544,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           style={{
                             background: 'none',
                             border: 'none',
-                            color: '#0284c7',
+                            color: 'var(--dm-blue-text)',
                             fontSize: 12,
                             fontWeight: 700,
                             cursor: 'pointer',
@@ -6456,17 +6561,17 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         style={{
                           padding: '24px 16px',
                           borderRadius: 10,
-                          background: '#fefce8',
-                          border: '1px solid #fef08a',
+                          background: 'var(--dm-amber-bg)',
+                          border: '1px solid var(--dm-amber-border)',
                           textAlign: 'center',
-                          color: '#854d0e',
+                          color: 'var(--dm-amber-text)',
                           fontSize: 13,
                         }}
                       >
                         <p style={{ margin: 0, fontWeight: 700 }}>
                           Kho Tổng hiện không còn {assignEquipSupplyType === 'CONSUMABLE' ? 'nhu yếu phẩm' : assignEquipSupplyType === 'DURABLE' ? 'thiết bị cứu hộ' : 'mặt hàng'} nào sẵn sàng bàn giao.
                         </p>
-                        <p style={{ margin: '6px 0 0', fontSize: 12, color: '#a16207' }}>
+                        <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--dm-amber-text)' }}>
                           Bạn có thể chuyển phân loại khác ở trên hoặc nhập thêm hàng mới vào kho.
                         </p>
                       </div>
@@ -6475,13 +6580,13 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         style={{
                           maxHeight: 280,
                           overflowY: 'auto',
-                          border: '1px solid #e2e8f0',
+                          border: '1px solid var(--dm-border)',
                           borderRadius: 10,
                           padding: 8,
                           display: 'flex',
                           flexDirection: 'column',
                           gap: 8,
-                          background: '#f8fafc',
+                          background: 'var(--dm-surface-subtle)',
                         }}
                       >
                         {activeDepotList.map((eq) => {
@@ -6499,8 +6604,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                 gap: 12,
                                 padding: '10px 14px',
                                 borderRadius: 8,
-                                background: isSelected ? (isConsumable ? '#fffbeb' : '#f0fdf4') : '#ffffff',
-                                border: isSelected ? (isConsumable ? '1.5px solid #fde68a' : '1.5px solid #86efac') : '1px solid #e2e8f0',
+                                background: isSelected ? (isConsumable ? 'var(--dm-amber-bg)' : 'var(--dm-green-bg)') : 'var(--dm-surface)',
+                                border: isSelected ? (isConsumable ? '1.5px solid var(--dm-amber-border)' : '1.5px solid var(--dm-green-border)') : '1px solid var(--dm-border)',
                                 cursor: 'pointer',
                                 transition: 'all 0.15s ease',
                               }}
@@ -6517,8 +6622,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                   width: 32,
                                   height: 32,
                                   borderRadius: 6,
-                                  background: isSelected ? (isConsumable ? '#fef3c7' : '#dcfce7') : '#eff6ff',
-                                  color: isSelected ? (isConsumable ? '#d97706' : '#16a34a') : '#0284c7',
+                                  background: isSelected ? (isConsumable ? 'var(--dm-amber-bg)' : 'var(--dm-green-bg)') : 'var(--dm-blue-bg)',
+                                  color: isSelected ? (isConsumable ? 'var(--dm-amber-text)' : 'var(--dm-green-text)') : 'var(--dm-blue-text)',
                                   display: 'flex',
                                   alignItems: 'center',
                                   justifyContent: 'center',
@@ -6529,7 +6634,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                               </div>
                               <div style={{ flex: 1, minWidth: 0 }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                  <span style={{ fontWeight: 700, fontSize: 13.5, color: '#0f172a' }}>
+                                  <span style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--dm-text-strong)' }}>
                                     {eq.name}
                                   </span>
                                   {isConsumable ? (
@@ -6537,9 +6642,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                       style={{
                                         fontSize: 10.5,
                                         fontWeight: 700,
-                                        color: '#b45309',
-                                        background: '#fef3c7',
-                                        border: '1px solid #fde68a',
+                                        color: 'var(--dm-amber-text)',
+                                        background: 'var(--dm-amber-bg)',
+                                        border: '1px solid var(--dm-amber-border)',
                                         padding: '1px 6px',
                                         borderRadius: 4,
                                       }}
@@ -6551,9 +6656,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                       style={{
                                         fontSize: 10.5,
                                         fontWeight: 700,
-                                        color: '#15803d',
-                                        background: '#ecfdf5',
-                                        border: '1px solid #bbf7d0',
+                                        color: 'var(--dm-green-text)',
+                                        background: 'var(--dm-green-bg)',
+                                        border: '1px solid var(--dm-green-border)',
                                         padding: '1px 6px',
                                         borderRadius: 4,
                                       }}
@@ -6566,8 +6671,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                       style={{
                                         fontFamily: 'monospace',
                                         fontSize: 11.5,
-                                        color: '#475569',
-                                        background: '#f1f5f9',
+                                        color: 'var(--dm-text-secondary)',
+                                        background: 'var(--dm-surface-muted)',
                                         padding: '1px 6px',
                                         borderRadius: 4,
                                         fontWeight: 600,
@@ -6577,8 +6682,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                     </span>
                                   )}
                                 </div>
-                                <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
-                                  Kho sẵn có: <strong style={{ color: '#0284c7' }}>{eq.quantity} {eq.unit || 'chiếc'}</strong>
+                                <div style={{ fontSize: 12, color: 'var(--dm-text-muted)', marginTop: 2 }}>
+                                  Kho sẵn có: <strong style={{ color: 'var(--dm-blue-text)' }}>{eq.quantity} {eq.unit || 'chiếc'}</strong>
                                   {' '}&bull; {getEquipmentCategoryName(eq.category)}
                                 </div>
                               </div>
@@ -6591,10 +6696,10 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                     display: 'flex',
                                     alignItems: 'center',
                                     gap: 4,
-                                    background: '#ffffff',
+                                    background: 'var(--dm-surface)',
                                     padding: '2px 4px',
                                     borderRadius: 6,
-                                    border: '1px solid #cbd5e1',
+                                    border: '1px solid var(--dm-border-strong)',
                                   }}
                                 >
                                   <button
@@ -6607,13 +6712,13 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                       width: 24,
                                       height: 24,
                                       borderRadius: 4,
-                                      border: '1px solid #e2e8f0',
-                                      background: '#f8fafc',
+                                      border: '1px solid var(--dm-border)',
+                                      background: 'var(--dm-surface-subtle)',
                                       cursor: 'pointer',
                                       display: 'flex',
                                       alignItems: 'center',
                                       justifyContent: 'center',
-                                      color: '#475569',
+                                      color: 'var(--dm-text-secondary)',
                                     }}
                                     title="Giảm 1"
                                   >
@@ -6643,7 +6748,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                       fontSize: 12.5,
                                       border: 'none',
                                       outline: 'none',
-                                      color: '#0f172a',
+                                      color: 'var(--dm-text-strong)',
                                     }}
                                   />
                                   <button
@@ -6656,13 +6761,13 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                       width: 24,
                                       height: 24,
                                       borderRadius: 4,
-                                      border: '1px solid #e2e8f0',
-                                      background: '#f8fafc',
+                                      border: '1px solid var(--dm-border)',
+                                      background: 'var(--dm-surface-subtle)',
                                       cursor: 'pointer',
                                       display: 'flex',
                                       alignItems: 'center',
                                       justifyContent: 'center',
-                                      color: '#475569',
+                                      color: 'var(--dm-text-secondary)',
                                     }}
                                     title="Tăng 1"
                                   >
@@ -6676,9 +6781,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                     style={{
                                       fontSize: 10.5,
                                       fontWeight: 700,
-                                      color: '#0284c7',
-                                      background: '#eff6ff',
-                                      border: '1px solid #bfdbfe',
+                                      color: 'var(--dm-blue-text)',
+                                      background: 'var(--dm-blue-bg)',
+                                      border: '1px solid var(--dm-blue-border)',
                                       borderRadius: 4,
                                       padding: '2px 5px',
                                       cursor: 'pointer',
@@ -6699,8 +6804,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
 
                   {/* 4. Ghi chú điều chuyển / bàn giao */}
                   <div className="executive-modal-field">
-                    <label className="executive-modal-label" style={{ fontWeight: 700, color: '#0f172a' }}>
-                      Lý do / Quyết định bàn giao <span style={{ fontWeight: 400, color: '#94a3b8' }}>(tùy chọn)</span>
+                    <label className="executive-modal-label" style={{ fontWeight: 700, color: 'var(--dm-text-strong)' }}>
+                      Lý do / Quyết định bàn giao <span style={{ fontWeight: 400, color: 'var(--dm-text-muted)' }}>(tùy chọn)</span>
                     </label>
                     <input
                       type="text"
@@ -6714,7 +6819,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
 
                 <div
                   className="executive-modal-footer"
-                  style={{ padding: '14px 24px', background: '#f8fafc', borderTop: '1px solid #e2e8f0' }}
+                  style={{ padding: '14px 24px', background: 'var(--dm-surface-subtle)', borderTop: '1px solid var(--dm-border)' }}
                 >
                   <button
                     type="button"
@@ -6778,390 +6883,123 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
         }
 
         const isSafeStock = selectedEquipment.quantity >= (selectedEquipment.minThreshold || 10);
+        const isEditingEquipment = Boolean(
+          editEquipmentTarget && editEquipmentTarget._id === selectedEquipment._id
+        );
+        const origEqReceivedAt = selectedEquipment.receivedAt
+          ? selectedEquipment.receivedAt.split('T')[0]
+          : selectedEquipment.createdAt
+            ? selectedEquipment.createdAt.split('T')[0]
+            : '';
+        const isEquipmentEditDirty =
+          isEditingEquipment &&
+          (editEqQuantity !== (selectedEquipment.quantity != null ? String(selectedEquipment.quantity) : '0') ||
+            editEqStatus !== selectedEquipment.status ||
+            editEqSerialNumber !== (selectedEquipment.serialNumber || '') ||
+            editEqReceivedAt !== origEqReceivedAt ||
+            editEqNote !== (selectedEquipment.note || ''));
 
         return (
-          <div
-            className={`team-drawer-backdrop ${isEquipmentDrawerClosing ? 'closing' : 'open'}`}
-            onClick={handleCloseEquipmentDetail}
-          >
-            <div
-              className={`team-drawer-container ${isEquipmentDrawerClosing ? 'closing' : 'open'}`}
-              style={{ width: 720, maxWidth: '94vw' }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Header Drawer */}
-              <div className="team-drawer-header">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <div
-                    className="kpi-icon-squircle blue"
-                    style={{
-                      width: 44,
-                      height: 44,
-                      borderRadius: 12,
-                      background: selectedEquipment.supplyType === 'CONSUMABLE' ? '#fef3c7' : '#dcfce7',
-                      color: selectedEquipment.supplyType === 'CONSUMABLE' ? '#d97706' : '#16a34a',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {selectedEquipment.supplyType === 'CONSUMABLE' ? (
-                      <Package size={22} />
-                    ) : (
-                      <LifeBuoy size={22} />
-                    )}
-                  </div>
-
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                      <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0f172a' }}>
-                        {selectedEquipment.name}
-                      </h3>
-                      <span
-                        style={{
-                          fontFamily: 'monospace',
-                          fontWeight: 700,
-                          fontSize: 12.5,
-                          color: '#475569',
-                          background: '#f1f5f9',
-                          border: '1px solid #cbd5e1',
-                          padding: '2px 8px',
-                          borderRadius: 6,
-                        }}
-                      >
-                        {selectedEquipment.serialNumber || `LÔ-${selectedEquipment._id.slice(-6).toUpperCase()}`}
-                      </span>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
-                      {renderEquipmentStatusBadge(selectedEquipment)}
-
-                      <span style={{ fontSize: 12, color: '#64748b' }}>
-                        Phân loại: {selectedEquipment.supplyType === 'CONSUMABLE' ? 'Vật tư tiêu hao' : 'Trang thiết bị bền'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  className="executive-toggle-btn"
-                  onClick={handleCloseEquipmentDetail}
-                  title="Đóng hồ sơ (ESC)"
+          <DetailSheet
+            open
+            onOpenChange={(open) => {
+              if (
+                !open &&
+                !restockTarget &&
+                !consumeTarget &&
+                !transferEquipmentTarget &&
+                !deleteConfirmTarget
+              ) {
+                setEditEquipmentTarget(null);
+                handleCloseEquipmentDetail();
+              }
+            }}
+            size="xl"
+            icon={
+              selectedEquipment.supplyType === 'CONSUMABLE' ? (
+                <Package className="size-4" />
+              ) : (
+                <LifeBuoy className="size-4" />
+              )
+            }
+            title={
+              isEditingEquipment
+                ? `Chỉnh sửa thiết bị: ${selectedEquipment.name}`
+                : selectedEquipment.name
+            }
+            saveBar={
+              isEditingEquipment
+                ? {
+                    dirty: isEquipmentEditDirty,
+                    saving: isUpdatingEquipment,
+                    onSave: () => handleSaveEditEquipment(),
+                    onDiscard: () => handleOpenEditEquipment(selectedEquipment),
+                    saveLabel: 'Lưu thiết bị',
+                  }
+                : undefined
+            }
+            badges={
+              <>
+                <span
+                  style={{
+                    fontFamily: 'monospace',
+                    fontWeight: 700,
+                    fontSize: 12,
+                    color: 'var(--dm-text-secondary)',
+                    background: 'var(--dm-surface-muted)',
+                    border: '1px solid var(--dm-border-strong)',
+                    padding: '2px 8px',
+                    borderRadius: 6,
+                  }}
                 >
-                  <X size={16} />
-                </button>
-              </div>
-
-              {/* Body Drawer - Redesigned Equipment (Bố cục phẳng thoáng sạch, loại bỏ card lồng card) */}
-              <div className="rd-drawer-content">
-                {/* 1. Thanh tóm tắt chỉ số ngang đồng nhất */}
-                <div className="rd-metrics-bar">
-                  <div className="rd-metric-cell">
-                    <span className="rd-metric-label">Cơ số tồn kho</span>
-                    <span className="rd-metric-val highlight">
-                      {selectedEquipment.quantity} {selectedEquipment.unit === 'cai' ? 'cái' : selectedEquipment.unit}
-                    </span>
-                    <span className="rd-metric-sub">Khả dụng tại kho</span>
+                  {selectedEquipment.serialNumber || `LÔ-${selectedEquipment._id.slice(-6).toUpperCase()}`}
+                </span>
+                {renderEquipmentStatusBadge(selectedEquipment)}
+              </>
+            }
+            description={`Phân loại: ${selectedEquipment.supplyType === 'CONSUMABLE' ? 'Vật tư tiêu hao' : 'Trang thiết bị bền'}`}
+            footer={
+              isEditingEquipment ? (
+                <>
+                  <span style={{ fontSize: 12, color: 'var(--dm-text-muted)', fontWeight: 500 }}>
+                    Thay đổi thông tin bên trên để hiện thanh lưu thay đổi
+                  </span>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="coordination-action-btn outline"
+                      disabled={isUpdatingEquipment}
+                      onClick={() => setEditEquipmentTarget(null)}
+                    >
+                      Quay lại xem chi tiết
+                    </button>
+                    <button
+                      type="button"
+                      className="coordination-action-btn primary"
+                      disabled={isUpdatingEquipment}
+                      onClick={() => {
+                        setEditEquipmentTarget(null);
+                        handleCloseEquipmentDetail();
+                      }}
+                    >
+                      Đóng hồ sơ
+                    </button>
                   </div>
-
-                  <div className="rd-metric-divider" />
-
-                  <div className="rd-metric-cell">
-                    <span className="rd-metric-label">Phân loại</span>
-                    <span className="rd-metric-val" style={{ fontSize: 15 }}>
-                      {selectedEquipment.supplyType === 'CONSUMABLE' ? 'Vật tư tiêu hao' : 'Trang bị bền'}
-                    </span>
-                    <span className="rd-metric-sub">
-                      {selectedEquipment.supplyType === 'CONSUMABLE' ? 'Cấp phát dân sinh' : 'Dùng lâu dài'}
-                    </span>
-                  </div>
-
-                  <div className="rd-metric-divider" />
-
-                  <div className="rd-metric-cell">
-                    <span className="rd-metric-label">Tình trạng trực chiến</span>
-                    <div style={{ marginTop: 2 }}>
-                      {selectedEquipment.supplyType === 'CONSUMABLE' ? (
-                        <select
-                          value={selectedEquipment.status || 'AVAILABLE'}
-                          onChange={(e) => handleQuickUpdateEquipmentStatus(selectedEquipment._id, e.target.value)}
-                          style={{
-                            padding: '3px 8px',
-                            fontSize: 12.5,
-                            fontWeight: 700,
-                            borderRadius: 6,
-                            border:
-                              selectedEquipment.status === 'AVAILABLE'
-                                ? '1px solid #86efac'
-                                : '1px solid #fecaca',
-                            background:
-                              selectedEquipment.status === 'AVAILABLE'
-                                ? '#f0fdf4'
-                                : '#fef2f2',
-                            color:
-                              selectedEquipment.status === 'AVAILABLE'
-                                ? '#15803d'
-                                : '#dc2626',
-                            cursor: 'pointer',
-                            outline: 'none',
-                            maxWidth: '100%',
-                          }}
-                          title="Bấm để đổi nhanh trạng thái nhu yếu phẩm"
-                        >
-                          <option value="AVAILABLE">🟢 Đạt chuẩn (Khả dụng)</option>
-                          <option value="OUT_OF_STOCK">⚪ Hết tồn kho</option>
-                          <option value="EXPIRED">🔴 Hết hạn sử dụng</option>
-                          <option value="DAMAGED">🔴 Hư hại / Hỏng hóc</option>
-                        </select>
-                      ) : (
-                        <select
-                          value={selectedEquipment.status || 'AVAILABLE'}
-                          onChange={(e) => handleQuickUpdateEquipmentStatus(selectedEquipment._id, e.target.value)}
-                          style={{
-                            padding: '3px 8px',
-                            fontSize: 12.5,
-                            fontWeight: 700,
-                            borderRadius: 6,
-                            border:
-                              selectedEquipment.status === 'AVAILABLE'
-                                ? '1px solid #86efac'
-                                : selectedEquipment.status === 'IN_USE'
-                                  ? '1px solid #fde68a'
-                                  : '1px solid #fecaca',
-                            background:
-                              selectedEquipment.status === 'AVAILABLE'
-                                ? '#f0fdf4'
-                                : selectedEquipment.status === 'IN_USE'
-                                  ? '#fffbeb'
-                                  : '#fef2f2',
-                            color:
-                              selectedEquipment.status === 'AVAILABLE'
-                                ? '#15803d'
-                                : selectedEquipment.status === 'IN_USE'
-                                  ? '#b45309'
-                                  : '#dc2626',
-                            cursor: 'pointer',
-                            outline: 'none',
-                            maxWidth: '100%',
-                          }}
-                          title="Bấm để đổi nhanh tình trạng trực chiến của thiết bị"
-                        >
-                          <option value="AVAILABLE">🟢 Đạt chuẩn (Sẵn sàng)</option>
-                          <option value="IN_USE">🔵 Đang sử dụng</option>
-                          <option value="MAINTENANCE">🟡 Bảo dưỡng / Kiểm tra</option>
-                          <option value="OUT_OF_STOCK">⚪ Hết tồn kho</option>
-                          <option value="DAMAGED">🔴 Hỏng hóc</option>
-                        </select>
-                      )}
-                    </div>
-                    <span className="rd-metric-sub">Bấm để đổi nhanh</span>
-                  </div>
-
-                  <div className="rd-metric-divider" />
-
-                  <div className="rd-metric-cell">
-                    <span className="rd-metric-label">Tiếp nhận</span>
-                    <span className="rd-metric-val" style={{ fontSize: 14 }}>
-                      {selectedEquipment.receivedAt || selectedEquipment.createdAt
-                        ? new Date(selectedEquipment.receivedAt || selectedEquipment.createdAt!).toLocaleDateString('vi-VN')
-                        : 'Mới'}
-                    </span>
-                    <span className="rd-metric-sub">Đã kiểm định</span>
-                  </div>
-                </div>
-
-                {/* Ngưỡng báo động tồn kho (nếu là vật tư tiêu hao) */}
-                {selectedEquipment.supplyType === 'CONSUMABLE' && (
-                  <div className="rd-alert-bar">
-                    <AlertTriangle size={18} color="#d97706" style={{ flexShrink: 0, marginTop: 2 }} />
-                    <div>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: '#92400e' }}>
-                        Ngưỡng an toàn dự trữ: ≥ {selectedEquipment.minThreshold || 20} {selectedEquipment.unit}
-                      </div>
-                      <div style={{ fontSize: 12, color: '#b45309', marginTop: 2 }}>
-                        {selectedEquipment.quantity <= (selectedEquipment.minThreshold || 20)
-                          ? '⚠️ Lượng tồn kho đang chạm mức báo động tối thiểu, cần đề xuất bổ sung sớm!'
-                          : 'Lượng tồn kho hiện tại đáp ứng tốt yêu cầu dự trữ khẩn cấp cho mùa mưa lũ.'}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* 2. Thông tin lưu kho & Quản lý (Property Grid) */}
-                <div className="rd-section">
-                  <div className="rd-section-header">
-                    <Package size={15} />
-                    <span>Thông Tin Quản Lý &amp; Vị Trí Lưu Kho</span>
-                  </div>
-
-                  <div className="rd-property-grid">
-                    <div className="rd-property-item">
-                      <span className="rd-property-label">Tên trang bị / vật tư</span>
-                      <span className="rd-property-val">{selectedEquipment.name}</span>
-                    </div>
-
-                    <div className="rd-property-item">
-                      <span className="rd-property-label">Đơn vị quản lý / Tiếp nhận</span>
-                      <span className="rd-property-val" style={{ color: '#0369a1' }}>
-                        {eqTeamObj ? eqTeamObj.name : '📦 Kho Tổng Cứu Trợ SOS'}
-                      </span>
-                      {eqLeaderName ? (
-                        <span style={{ fontSize: 12, color: '#64748b', fontWeight: 500, marginTop: 2 }}>
-                          Chỉ huy / Phụ trách: <strong style={{ color: '#1e293b' }}>{eqLeaderName}</strong>
-                          {eqLeaderPhone && (
-                            <span style={{ marginLeft: 6, color: '#0284c7', fontWeight: 700 }}>({eqLeaderPhone})</span>
-                          )}
-                        </span>
-                      ) : (
-                        <span style={{ fontSize: 12, color: '#64748b', fontWeight: 500, marginTop: 2 }}>
-                          Thủ kho: <strong style={{ color: '#1e293b' }}>Ban Điều Hành Cứu Trợ SOS</strong>
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="rd-property-item">
-                      <span className="rd-property-label">Mã Lô / Số Serial</span>
-                      <span className="rd-property-val code">
-                        {selectedEquipment.serialNumber || `LÔ-${selectedEquipment._id.slice(-6).toUpperCase()}`}
-                      </span>
-                    </div>
-
-                    <div className="rd-property-item">
-                      <span className="rd-property-label">Đơn vị tính &amp; Định mức an toàn</span>
-                      <span className="rd-property-val" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span>{selectedEquipment.unit}</span>
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 700,
-                            padding: '2px 8px',
-                            borderRadius: 6,
-                            background: isSafeStock ? '#dcfce7' : '#fef3c7',
-                            color: isSafeStock ? '#166534' : '#92400e',
-                            border: `1px solid ${isSafeStock ? '#bbf7d0' : '#fde68a'}`,
-                          }}
-                        >
-                          Định mức: ≥ {selectedEquipment.minThreshold || 10} {selectedEquipment.unit}
-                        </span>
-                      </span>
-                    </div>
-
-                    <div className="rd-property-item">
-                      <span className="rd-property-label">Quy cách danh mục</span>
-                      <span className="rd-property-val">
-                        {getEquipmentCategoryName(selectedEquipment.category)}
-                      </span>
-                    </div>
-
-                    <div className="rd-property-item">
-                      <span className="rd-property-label">Trạng thái cấp phát</span>
-                      <span className="rd-property-val" style={{ color: selectedEquipment.status === 'AVAILABLE' ? '#16a34a' : selectedEquipment.status === 'IN_USE' ? '#d97706' : '#dc2626' }}>
-                        {selectedEquipment.status === 'AVAILABLE'
-                          ? 'Sẵn sàng điều phối'
-                          : selectedEquipment.status === 'IN_USE'
-                            ? 'Đang trực chiến tác chiến'
-                            : 'Đang bảo dưỡng'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. Quy cách kỹ thuật & Hướng dẫn sử dụng & 4. Lịch sử luân chuyển */}
-                {(() => {
-                  const { specs, logs } = parseEquipmentNote(selectedEquipment.note);
-                  return (
-                    <>
-                      {/* 3. Quy cách kỹ thuật & Hướng dẫn sử dụng */}
-                      <div className="rd-section">
-                        <div className="rd-section-header">
-                          <Info size={15} />
-                          <span>
-                            {selectedEquipment.supplyType === 'CONSUMABLE'
-                              ? 'Hướng Dẫn Bảo Quản & Điều Kiện Lưu Kho'
-                              : 'Thông Số Kỹ Thuật & Hướng Dẫn Sử Dụng'}
-                          </span>
-                        </div>
-
-                        <div className="rd-callout">
-                          {specs}
-                        </div>
-                      </div >
-
-                      {/* 4. Nhật Ký Luân Chuyển & Biến Động Cơ Số (Audit Trail) */}
-                      {
-                        logs.length > 0 && (
-                          <div className="rd-section">
-                            <div className="rd-section-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <History size={15} color="#0284c7" />
-                                <span style={{ color: '#0369a1' }}>Lịch Sử Luân Chuyển &amp; Biến Động Cơ Số</span>
-                              </div>
-                              <span style={{ fontSize: 11, fontWeight: 700, color: '#0284c7', background: '#e0f2fe', padding: '1px 8px', borderRadius: 10 }}>
-                                {logs.length} biến động
-                              </span>
-                            </div>
-
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4, maxHeight: 220, overflowY: 'auto' }}>
-                              {logs.map((logItem, idx) => {
-                                const isRestock = logItem.includes('Tiếp nhận tài trợ') || logItem.includes('Cấp bổ sung');
-                                const isReturn = logItem.includes('Rút hồi') || logItem.includes('Hoàn trả');
-                                const dotClr = isRestock ? '#16a34a' : isReturn ? '#d97706' : '#0284c7';
-
-                                return (
-                                  <div
-                                    key={idx}
-                                    style={{
-                                      padding: '6px 4px',
-                                      fontSize: 12.5,
-                                      color: '#334155',
-                                      display: 'flex',
-                                      alignItems: 'flex-start',
-                                      gap: 10,
-                                      lineHeight: 1.5,
-                                      borderBottom: idx < logs.length - 1 ? '1px solid #f1f5f9' : 'none',
-                                    }}
-                                  >
-                                    <span
-                                      style={{
-                                        width: 7,
-                                        height: 7,
-                                        borderRadius: '50%',
-                                        background: dotClr,
-                                        flexShrink: 0,
-                                        marginTop: 6,
-                                      }}
-                                    />
-                                    <span style={{ fontWeight: 500 }}>{logItem}</span>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )
-                      }
-                    </>
-                  );
-                })()}
-              </div>
-
-              {/* Footer Drawer */}
-              <div className="team-drawer-footer" style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'stretch' }}>
+                </>
+              ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%' }}>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                  {/* Nhập thêm vào kho */}
                   <button
                     type="button"
                     className="coordination-action-btn outline"
                     onClick={() => handleOpenRestock(selectedEquipment)}
-                    style={{ color: '#16a34a', borderColor: '#bbf7d0' }}
+                    style={{ color: 'var(--dm-green-text)', borderColor: 'var(--dm-green-border)' }}
                     title="Nhập bổ sung thêm số lượng vào kho"
                   >
                     <PlusCircle size={14} />
                     <span>Nhập Thêm</span>
                   </button>
 
-                  {/* Xuất cấp (CHỈ DÀNH CHO VẬT TƯ TIÊU HAO CỨU TRỢ DÂN SINH) */}
                   {selectedEquipment.supplyType === 'CONSUMABLE' && (
                     <button
                       type="button"
@@ -7173,7 +7011,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         setConsumeDestination('');
                         setConsumeNote('');
                       }}
-                      style={{ color: '#0284c7', borderColor: '#bae6fd' }}
+                      style={{ color: 'var(--dm-blue-text)', borderColor: 'var(--dm-blue-border)' }}
                       title="Xuất cấp vật tư cứu trợ cho nhân dân hoặc khu vực ngập lụt"
                     >
                       <Send size={14} />
@@ -7181,7 +7019,6 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     </button>
                   )}
 
-                  {/* Bàn giao / Điều chuyển (chỉ dành cho trang thiết bị bền tác chiến) */}
                   {selectedEquipment.supplyType !== 'CONSUMABLE' && (
                     <button
                       type="button"
@@ -7191,7 +7028,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         setTransferEquipmentTarget(currentEq);
                         setTransferEquipmentTeamId('');
                       }}
-                      style={{ color: '#0284c7', borderColor: '#bae6fd' }}
+                      style={{ color: 'var(--dm-blue-text)', borderColor: 'var(--dm-blue-border)' }}
                       title={
                         selectedEquipment.teamId
                           ? 'Điều chuyển thiết bị sang đội cứu hộ khác'
@@ -7203,7 +7040,6 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     </button>
                   )}
 
-                  {/* Rút về kho tổng / Hoàn trả khi hết hạn chiến dịch (nếu đã phân đội) */}
                   {selectedEquipment.teamId && (
                     <button
                       type="button"
@@ -7217,7 +7053,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           teamName: tName,
                         });
                       }}
-                      style={{ color: '#d97706', borderColor: '#fde68a' }}
+                      style={{ color: 'var(--dm-amber-text)', borderColor: 'var(--dm-amber-border)' }}
                       title="Hoàn trả thiết bị về Kho Tổng khi kết thúc chiến dịch hoặc đến hạn bảo trì"
                     >
                       <LogOut size={14} />
@@ -7225,7 +7061,6 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     </button>
                   )}
 
-                  {/* Chỉnh sửa */}
                   <button
                     type="button"
                     className="coordination-action-btn outline"
@@ -7236,7 +7071,6 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     <span>Chỉnh Sửa</span>
                   </button>
 
-                  {/* Thanh lý / Xóa */}
                   <button
                     type="button"
                     className="coordination-action-btn outline"
@@ -7247,7 +7081,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         name: selectedEquipment.name,
                       });
                     }}
-                    style={{ color: '#dc2626', borderColor: '#fecaca' }}
+                    style={{ color: 'var(--dm-red-text)', borderColor: 'var(--dm-red-border)' }}
                     title="Thanh lý hoặc xóa vật tư khỏi danh mục"
                   >
                     <Trash2 size={14} />
@@ -7255,7 +7089,14 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   </button>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', borderTop: '1px solid #f1f5f9', paddingTop: 8 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'flex-end',
+                    borderTop: '1px solid var(--border)',
+                    paddingTop: 8,
+                  }}
+                >
                   <button
                     type="button"
                     className="coordination-action-btn primary"
@@ -7266,353 +7107,18 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   </button>
                 </div>
               </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* MODAL 7: ĐIỀU CHUYỂN / BÀN GIAO KHÍ TÀI (HỖ TRỢ CHỌN SỐ LƯỢNG) */}
-      {transferEquipmentTarget && (() => {
-        const currentTId = typeof transferEquipmentTarget.teamId === 'object' && transferEquipmentTarget.teamId
-          ? (transferEquipmentTarget.teamId as any)._id
-          : transferEquipmentTarget.teamId;
-        const currentOwnerName = typeof transferEquipmentTarget.teamId === 'object' && transferEquipmentTarget.teamId
-          ? (transferEquipmentTarget.teamId as any).name
-          : rescueTeams.find((t) => t._id === transferEquipmentTarget.teamId)?.name || '📦 Kho Tổng / Dự Trữ';
-        const isFromDepot = !currentTId;
-        const maxQty = transferEquipmentTarget.quantity;
-        const selectedQty = Math.min(maxQty, Math.max(1, Number(transferEquipmentQuantity) || 1));
-        const remainingQty = maxQty - selectedQty;
-
-        return (
-          <div className="executive-modal-backdrop" onClick={() => !isTransferringEquipment && setTransferEquipmentTarget(null)}>
-            <div className="executive-modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520, borderRadius: 16 }}>
-              <div className="executive-modal-header" style={{ borderBottom: '1px solid #e0f2fe', background: '#f0f9ff' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div
-                    style={{
-                      width: 38,
-                      height: 38,
-                      borderRadius: '50%',
-                      background: '#e0f2fe',
-                      border: '1px solid #bae6fd',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: '#0284c7',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <ArrowRightLeft size={19} />
-                  </div>
-                  <div>
-                    <h3 className="executive-modal-title" style={{ color: '#0369a1', fontSize: 16 }}>
-                      Điều Chuyển / Bàn Giao Trang Thiết Bị
-                    </h3>
-                    <p style={{ margin: 0, fontSize: 12, color: '#0284c7' }}>
-                      Trang thiết bị: <strong>{transferEquipmentTarget.name}</strong>
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="executive-modal-close"
-                  onClick={() => !isTransferringEquipment && setTransferEquipmentTarget(null)}
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              <form onSubmit={handleExecuteTransferEquipment} noValidate>
-                <div className="executive-modal-body" style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
-                  {/* Tóm tắt nguồn điều chuyển */}
-                  <div
-                    style={{
-                      fontSize: 13,
-                      color: '#475569',
-                      background: '#f8fafc',
-                      padding: '10px 14px',
-                      borderRadius: 8,
-                      border: '1px solid #e2e8f0',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: 8,
-                    }}
-                  >
-                    <span>
-                      Đơn vị hiện tại: <strong style={{ color: '#0f172a' }}>{currentOwnerName}</strong>
-                    </span>
-                    <span>
-                      Khả dụng: <strong style={{ color: '#0284c7', fontSize: 14 }}>{maxQty} {transferEquipmentTarget.unit}</strong>
-                    </span>
-                  </div>
-
-                  {/* 1. Chọn đơn vị tiếp nhận */}
-                  <div className="executive-modal-field">
-                    <label className="executive-modal-label" style={{ fontWeight: 700, fontSize: 13, color: transferEquipmentErrors.team ? '#ef4444' : '#0f172a' }}>
-                      Đơn vị tiếp nhận (*)
-                    </label>
-                    <select
-                      className="executive-modal-select"
-                      value={transferEquipmentTeamId}
-                      onChange={(e) => {
-                        setTransferEquipmentTeamId(e.target.value);
-                        if (transferEquipmentErrors.team) {
-                          setTransferEquipmentErrors((prev) => ({ ...prev, team: undefined }));
-                        }
-                      }}
-                      style={{
-                        border: transferEquipmentErrors.team ? '1.5px solid #ef4444' : '1px solid #cbd5e1',
-                        backgroundColor: transferEquipmentErrors.team ? '#fef2f2' : '#ffffff',
-                        boxShadow: transferEquipmentErrors.team ? '0 0 0 3px rgba(239, 68, 68, 0.15)' : undefined,
-                        transition: 'all 0.2s ease',
-                      }}
-                    >
-                      <option value="">-- Chọn đơn vị tiếp nhận --</option>
-                      {!isFromDepot && (
-                        <option value="NONE">📦 Kho tổng dự trữ (Thu hồi về kho)</option>
-                      )}
-                      {rescueTeams
-                        .filter((team) => String(team._id) !== String(currentTId))
-                        .map((team) => (
-                          <option key={team._id} value={team._id}>
-                            🏢 {team.name} ({typeof team.areaId === 'object' && team.areaId ? (team.areaId as any).name : 'Toàn Xã'})
-                          </option>
-                        ))}
-                    </select>
-                    {transferEquipmentErrors.team && (
-                      <div style={{ color: '#ef4444', fontSize: 12, fontWeight: 600, marginTop: 4, display: 'flex', alignItems: 'center', gap: 5 }}>
-                        <AlertTriangle size={14} />
-                        <span>{transferEquipmentErrors.team}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 2. Số lượng điều chuyển */}
-                  <div className="executive-modal-field" style={{ gap: 6 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <label className="executive-modal-label" style={{ fontWeight: 700, fontSize: 13, margin: 0, color: transferEquipmentErrors.quantity ? '#ef4444' : '#0f172a' }}>
-                        Số lượng điều chuyển (*)
-                      </label>
-                      <span style={{ fontSize: 12, color: '#64748b' }}>
-                        Tối đa: <strong style={{ color: '#0284c7' }}>{maxQty}</strong> {transferEquipmentTarget.unit}
-                      </span>
-                    </div>
-
-                    {/* Hộp nhập số lượng tích hợp liền mạch (Unified Input Bar) */}
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        border: transferEquipmentErrors.quantity ? '1.5px solid #ef4444' : '1.5px solid #cbd5e1',
-                        borderRadius: 10,
-                        background: transferEquipmentErrors.quantity ? '#fef2f2' : '#ffffff',
-                        boxShadow: transferEquipmentErrors.quantity ? '0 0 0 3px rgba(239, 68, 68, 0.15)' : undefined,
-                        padding: '4px 8px 4px 14px',
-                        transition: 'all 0.15s ease',
-                      }}
-                    >
-                      <input
-                        type="number"
-                        min={1}
-                        max={maxQty}
-                        value={transferEquipmentQuantity}
-                        onChange={(e) => {
-                          const rawVal = e.target.value;
-                          if (rawVal === '') {
-                            setTransferEquipmentQuantity('' as any);
-                          } else {
-                            const val = parseInt(rawVal, 10);
-                            setTransferEquipmentQuantity(isNaN(val) ? ('' as any) : val);
-                          }
-                          if (transferEquipmentErrors.quantity) {
-                            setTransferEquipmentErrors((prev) => ({ ...prev, quantity: undefined }));
-                          }
-                        }}
-                        style={{
-                          flex: 1,
-                          border: 'none',
-                          outline: 'none',
-                          fontSize: 16,
-                          fontWeight: 700,
-                          color: '#0f172a',
-                          background: 'transparent',
-                          padding: '6px 0',
-                          minWidth: 60,
-                        }}
-                      />
-
-                      <span style={{ fontSize: 13, fontWeight: 600, color: '#64748b', marginRight: 12 }}>
-                        {transferEquipmentTarget.unit}
-                      </span>
-
-                      {/* Nút trừ / cộng gọn trong hộp */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <button
-                          type="button"
-                          disabled={selectedQty <= 1}
-                          onClick={() => {
-                            setTransferEquipmentQuantity(Math.max(1, selectedQty - 1));
-                            if (transferEquipmentErrors.quantity) {
-                              setTransferEquipmentErrors((prev) => ({ ...prev, quantity: undefined }));
-                            }
-                          }}
-                          style={{
-                            width: 32,
-                            height: 32,
-                            borderRadius: 6,
-                            border: '1px solid #e2e8f0',
-                            background: selectedQty <= 1 ? '#f8fafc' : '#f1f5f9',
-                            color: selectedQty <= 1 ? '#cbd5e1' : '#334155',
-                            cursor: selectedQty <= 1 ? 'not-allowed' : 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                          title="Giảm 1"
-                        >
-                          <Minus size={13} />
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={selectedQty >= maxQty}
-                          onClick={() => {
-                            setTransferEquipmentQuantity(Math.min(maxQty, selectedQty + 1));
-                            if (transferEquipmentErrors.quantity) {
-                              setTransferEquipmentErrors((prev) => ({ ...prev, quantity: undefined }));
-                            }
-                          }}
-                          style={{
-                            width: 32,
-                            height: 32,
-                            borderRadius: 6,
-                            border: '1px solid #e2e8f0',
-                            background: selectedQty >= maxQty ? '#f8fafc' : '#f1f5f9',
-                            color: selectedQty >= maxQty ? '#cbd5e1' : '#334155',
-                            cursor: selectedQty >= maxQty ? 'not-allowed' : 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                          title="Tăng 1"
-                        >
-                          <Plus size={13} />
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setTransferEquipmentQuantity(maxQty);
-                            if (transferEquipmentErrors.quantity) {
-                              setTransferEquipmentErrors((prev) => ({ ...prev, quantity: undefined }));
-                            }
-                          }}
-                          style={{
-                            padding: '5px 10px',
-                            borderRadius: 6,
-                            fontSize: 11.5,
-                            fontWeight: 700,
-                            border: selectedQty === maxQty ? '1px solid #0284c7' : '1px solid #bae6fd',
-                            background: selectedQty === maxQty ? '#0284c7' : '#e0f2fe',
-                            color: selectedQty === maxQty ? '#ffffff' : '#0369a1',
-                            cursor: 'pointer',
-                            marginLeft: 4,
-                            transition: 'all 0.15s ease',
-                          }}
-                          title="Chọn toàn bộ số lượng"
-                        >
-                          Tất cả
-                        </button>
-                      </div>
-                    </div>
-
-                    {transferEquipmentErrors.quantity && (
-                      <div style={{ color: '#ef4444', fontSize: 12, fontWeight: 600, marginTop: 4, display: 'flex', alignItems: 'center', gap: 5 }}>
-                        <AlertTriangle size={14} />
-                        <span>{transferEquipmentErrors.quantity}</span>
-                      </div>
-                    )}
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, marginTop: 2 }}>
-                      <span style={{ color: remainingQty === 0 ? '#b45309' : '#15803d', fontWeight: 600 }}>
-                        📦 Còn lại tại nguồn: <strong>{remainingQty} {transferEquipmentTarget.unit}</strong>
-                      </span>
-                      {maxQty > 1 && (
-                        <span style={{ color: '#64748b' }}>
-                          Bàn giao: <strong>{selectedQty}/{maxQty}</strong> {transferEquipmentTarget.unit}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* 3. Lý do điều chuyển */}
-                  <div className="executive-modal-field">
-                    <label className="executive-modal-label" style={{ fontWeight: 700, fontSize: 13 }}>
-                      Lý do điều chuyển <span style={{ fontWeight: 400, color: '#94a3b8' }}>(tùy chọn)</span>
-                    </label>
-                    <input
-                      type="text"
-                      className="executive-modal-input"
-                      placeholder="VD: Cấp phát tăng cường ứng phó bão lũ..."
-                      value={transferEquipmentNote}
-                      onChange={(e) => setTransferEquipmentNote(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="executive-modal-footer" style={{ padding: '14px 24px', background: '#f8fafc', borderTop: '1px solid #e2e8f0' }}>
-                  <button
-                    type="button"
-                    disabled={isTransferringEquipment}
-                    className="coordination-action-btn outline"
-                    onClick={() => setTransferEquipmentTarget(null)}
-                  >
-                    Hủy bỏ
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isTransferringEquipment}
-                    className="coordination-action-btn primary"
-                    style={{ background: '#0284c7', borderColor: '#0284c7', cursor: isTransferringEquipment ? 'not-allowed' : 'pointer' }}
-                  >
-                    <Check size={14} />
-                    <span>{isTransferringEquipment ? 'Đang bàn giao...' : `Xác Nhận Bàn Giao (${selectedQty} ${transferEquipmentTarget.unit})`}</span>
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* MODAL 8: CHỈNH SỬA KHÍ TÀI */}
-      {editEquipmentTarget && (
-        <div className="executive-modal-backdrop" onClick={() => !isUpdatingEquipment && setEditEquipmentTarget(null)}>
-          <div className="executive-modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 500 }}>
-            <div className="executive-modal-header">
-              <div>
-                <h3 className="executive-modal-title">Cập Nhật Thông Tin Trang Thiết Bị</h3>
-                <p style={{ margin: 0, fontSize: 12, color: '#64748b' }}>
-                  {editEquipmentTarget.name} ({editEquipmentTarget.serialNumber || 'Không có sê-ri'})
-                </p>
-              </div>
-              <button
-                type="button"
-                className="executive-modal-close"
-                onClick={() => !isUpdatingEquipment && setEditEquipmentTarget(null)}
+              )
+            }
+          >
+            {isEditingEquipment ? (
+              <form
+                onSubmit={handleSaveEditEquipment}
+                className="rd-drawer-content"
+                style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
               >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveEditEquipment}>
-              <div className="executive-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                   <div className="executive-modal-field">
-                    <label className="executive-modal-label">Số lượng ({editEquipmentTarget.unit}) (*)</label>
+                    <label className="executive-modal-label">Số lượng ({selectedEquipment.unit}) (*)</label>
                     <input
                       type="text"
                       inputMode="numeric"
@@ -7625,7 +7131,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     <span
                       style={{
                         fontSize: 11.5,
-                        color: showEditEqQuantityError ? '#dc2626' : '#64748b',
+                        color: showEditEqQuantityError ? 'var(--dm-red-text)' : 'var(--dm-text-muted)',
                         fontWeight: showEditEqQuantityError ? 500 : 400,
                         marginTop: 4,
                         display: 'block',
@@ -7633,7 +7139,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     >
                       {showEditEqQuantityError
                         ? editEqQuantityError
-                        : `Cho phép 0–${MAX_EQUIPMENT_THRESHOLD.toLocaleString('vi-VN')} ${editEquipmentTarget.unit}`}
+                        : `Cho phép 0–${MAX_EQUIPMENT_THRESHOLD.toLocaleString('vi-VN')} ${selectedEquipment.unit}`}
                     </span>
                   </div>
 
@@ -7683,37 +7189,621 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                 <div className="executive-modal-field">
                   <label className="executive-modal-label">Ghi chú thông số &amp; tình trạng chi tiết</label>
                   <textarea
-                    rows={3}
+                    rows={4}
                     className="executive-modal-textarea"
                     value={editEqNote}
                     onChange={(e) => setEditEqNote(e.target.value)}
                     placeholder="Nhập thông số kỹ thuật, hướng dẫn bảo quản..."
                   />
                 </div>
-              </div>
+              </form>
+            ) : (
+            /* Body Drawer - Redesigned Equipment (Bố cục phẳng thoáng sạch, loại bỏ card lồng card) */
+            <div className="rd-drawer-content">
+                {/* 1. Thanh tóm tắt chỉ số ngang đồng nhất */}
+                <div className="rd-metrics-bar">
+                  <div className="rd-metric-cell">
+                    <span className="rd-metric-label">Cơ số tồn kho</span>
+                    <span className="rd-metric-val highlight">
+                      {selectedEquipment.quantity} {selectedEquipment.unit === 'cai' ? 'cái' : selectedEquipment.unit}
+                    </span>
+                    <span className="rd-metric-sub">Khả dụng tại kho</span>
+                  </div>
 
-              <div className="executive-modal-footer">
+                  <div className="rd-metric-divider" />
+
+                  <div className="rd-metric-cell">
+                    <span className="rd-metric-label">Phân loại</span>
+                    <span className="rd-metric-val" style={{ fontSize: 15 }}>
+                      {selectedEquipment.supplyType === 'CONSUMABLE' ? 'Vật tư tiêu hao' : 'Trang bị bền'}
+                    </span>
+                    <span className="rd-metric-sub">
+                      {selectedEquipment.supplyType === 'CONSUMABLE' ? 'Cấp phát dân sinh' : 'Dùng lâu dài'}
+                    </span>
+                  </div>
+
+                  <div className="rd-metric-divider" />
+
+                  <div className="rd-metric-cell">
+                    <span className="rd-metric-label">Tình trạng trực chiến</span>
+                    <div style={{ marginTop: 2 }}>
+                      {selectedEquipment.supplyType === 'CONSUMABLE' ? (
+                        <select
+                          value={selectedEquipment.status || 'AVAILABLE'}
+                          onChange={(e) => handleQuickUpdateEquipmentStatus(selectedEquipment._id, e.target.value)}
+                          style={{
+                            padding: '3px 8px',
+                            fontSize: 12.5,
+                            fontWeight: 700,
+                            borderRadius: 6,
+                            border: selectedEquipment.status === 'AVAILABLE'
+                                ? '1px solid var(--dm-green-border)'
+                                : '1px solid var(--dm-red-border)',
+                            background: selectedEquipment.status === 'AVAILABLE'
+                                ? 'var(--dm-green-bg)'
+                                : 'var(--dm-red-bg)',
+                            color: selectedEquipment.status === 'AVAILABLE'
+                                ? 'var(--dm-green-text)'
+                                : 'var(--dm-red-text)',
+                            cursor: 'pointer',
+                            outline: 'none',
+                            maxWidth: '100%',
+                          }}
+                          title="Bấm để đổi nhanh trạng thái nhu yếu phẩm"
+                        >
+                          <option value="AVAILABLE">🟢 Đạt chuẩn (Khả dụng)</option>
+                          <option value="OUT_OF_STOCK">⚪ Hết tồn kho</option>
+                          <option value="EXPIRED">🔴 Hết hạn sử dụng</option>
+                          <option value="DAMAGED">🔴 Hư hại / Hỏng hóc</option>
+                        </select>
+                      ) : (
+                        <select
+                          value={selectedEquipment.status || 'AVAILABLE'}
+                          onChange={(e) => handleQuickUpdateEquipmentStatus(selectedEquipment._id, e.target.value)}
+                          style={{
+                            padding: '3px 8px',
+                            fontSize: 12.5,
+                            fontWeight: 700,
+                            borderRadius: 6,
+                            border: selectedEquipment.status === 'AVAILABLE'
+                                ? '1px solid var(--dm-green-border)'
+                                : selectedEquipment.status === 'IN_USE'
+                                  ? '1px solid var(--dm-amber-border)'
+                                  : '1px solid var(--dm-red-border)',
+                            background: selectedEquipment.status === 'AVAILABLE'
+                                ? 'var(--dm-green-bg)'
+                                : selectedEquipment.status === 'IN_USE'
+                                  ? 'var(--dm-amber-bg)'
+                                  : 'var(--dm-red-bg)',
+                            color: selectedEquipment.status === 'AVAILABLE'
+                                ? 'var(--dm-green-text)'
+                                : selectedEquipment.status === 'IN_USE'
+                                  ? 'var(--dm-amber-text)'
+                                  : 'var(--dm-red-text)',
+                            cursor: 'pointer',
+                            outline: 'none',
+                            maxWidth: '100%',
+                          }}
+                          title="Bấm để đổi nhanh tình trạng trực chiến của thiết bị"
+                        >
+                          <option value="AVAILABLE">🟢 Đạt chuẩn (Sẵn sàng)</option>
+                          <option value="IN_USE">🔵 Đang sử dụng</option>
+                          <option value="MAINTENANCE">🟡 Bảo dưỡng / Kiểm tra</option>
+                          <option value="OUT_OF_STOCK">⚪ Hết tồn kho</option>
+                          <option value="DAMAGED">🔴 Hỏng hóc</option>
+                        </select>
+                      )}
+                    </div>
+                    <span className="rd-metric-sub">Bấm để đổi nhanh</span>
+                  </div>
+
+                  <div className="rd-metric-divider" />
+
+                  <div className="rd-metric-cell">
+                    <span className="rd-metric-label">Tiếp nhận</span>
+                    <span className="rd-metric-val" style={{ fontSize: 14 }}>
+                      {selectedEquipment.receivedAt || selectedEquipment.createdAt
+                        ? new Date(selectedEquipment.receivedAt || selectedEquipment.createdAt!).toLocaleDateString('vi-VN')
+                        : 'Mới'}
+                    </span>
+                    <span className="rd-metric-sub">Đã kiểm định</span>
+                  </div>
+                </div>
+
+                {/* Ngưỡng báo động tồn kho (nếu là vật tư tiêu hao) */}
+                {selectedEquipment.supplyType === 'CONSUMABLE' && (
+                  <div className="rd-alert-bar">
+                    <AlertTriangle size={18} color="#d97706" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--dm-amber-text)' }}>
+                        Ngưỡng an toàn dự trữ: ≥ {selectedEquipment.minThreshold || 20} {selectedEquipment.unit}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--dm-amber-text)', marginTop: 2 }}>
+                        {selectedEquipment.quantity <= (selectedEquipment.minThreshold || 20)
+                          ? '⚠️ Lượng tồn kho đang chạm mức báo động tối thiểu, cần đề xuất bổ sung sớm!'
+                          : 'Lượng tồn kho hiện tại đáp ứng tốt yêu cầu dự trữ khẩn cấp cho mùa mưa lũ.'}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* 2. Thông tin lưu kho & Quản lý (Property Grid) */}
+                <div className="rd-section">
+                  <div className="rd-section-header">
+                    <Package size={15} />
+                    <span>Thông Tin Quản Lý &amp; Vị Trí Lưu Kho</span>
+                  </div>
+
+                  <div className="rd-property-grid">
+                    <div className="rd-property-item">
+                      <span className="rd-property-label">Tên trang bị / vật tư</span>
+                      <span className="rd-property-val">{selectedEquipment.name}</span>
+                    </div>
+
+                    <div className="rd-property-item">
+                      <span className="rd-property-label">Đơn vị quản lý / Tiếp nhận</span>
+                      <span className="rd-property-val" style={{ color: 'var(--dm-blue-text)' }}>
+                        {eqTeamObj ? eqTeamObj.name : '📦 Kho Tổng Cứu Trợ SOS'}
+                      </span>
+                      {eqLeaderName ? (
+                        <span style={{ fontSize: 12, color: 'var(--dm-text-muted)', fontWeight: 500, marginTop: 2 }}>
+                          Chỉ huy / Phụ trách: <strong style={{ color: 'var(--dm-text-body)' }}>{eqLeaderName}</strong>
+                          {eqLeaderPhone && (
+                            <span style={{ marginLeft: 6, color: 'var(--dm-blue-text)', fontWeight: 700 }}>({eqLeaderPhone})</span>
+                          )}
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: 12, color: 'var(--dm-text-muted)', fontWeight: 500, marginTop: 2 }}>
+                          Thủ kho: <strong style={{ color: 'var(--dm-text-body)' }}>Ban Điều Hành Cứu Trợ SOS</strong>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="rd-property-item">
+                      <span className="rd-property-label">Mã Lô / Số Serial</span>
+                      <span className="rd-property-val code">
+                        {selectedEquipment.serialNumber || `LÔ-${selectedEquipment._id.slice(-6).toUpperCase()}`}
+                      </span>
+                    </div>
+
+                    <div className="rd-property-item">
+                      <span className="rd-property-label">Đơn vị tính &amp; Định mức an toàn</span>
+                      <span className="rd-property-val" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span>{selectedEquipment.unit}</span>
+                        <span
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 700,
+                            padding: '2px 8px',
+                            borderRadius: 6,
+                            background: isSafeStock ? 'var(--dm-green-bg)' : 'var(--dm-amber-bg)',
+                            color: isSafeStock ? 'var(--dm-green-text)' : 'var(--dm-amber-text)',
+                            border: `1px solid ${isSafeStock ? 'var(--dm-green-border)' : 'var(--dm-amber-border)'}`,
+                          }}
+                        >
+                          Định mức: ≥ {selectedEquipment.minThreshold || 10} {selectedEquipment.unit}
+                        </span>
+                      </span>
+                    </div>
+
+                    <div className="rd-property-item">
+                      <span className="rd-property-label">Quy cách danh mục</span>
+                      <span className="rd-property-val">
+                        {getEquipmentCategoryName(selectedEquipment.category)}
+                      </span>
+                    </div>
+
+                    <div className="rd-property-item">
+                      <span className="rd-property-label">Trạng thái cấp phát</span>
+                      <span className="rd-property-val" style={{ color: selectedEquipment.status === 'AVAILABLE' ? 'var(--dm-green-text)' : selectedEquipment.status === 'IN_USE' ? 'var(--dm-amber-text)' : 'var(--dm-red-text)' }}>
+                        {selectedEquipment.status === 'AVAILABLE'
+                          ? 'Sẵn sàng điều phối'
+                          : selectedEquipment.status === 'IN_USE'
+                            ? 'Đang trực chiến tác chiến'
+                            : 'Đang bảo dưỡng'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Quy cách kỹ thuật & Hướng dẫn sử dụng & 4. Lịch sử luân chuyển */}
+                {(() => {
+                  const { specs, logs } = parseEquipmentNote(selectedEquipment.note);
+                  return (
+                    <>
+                      {/* 3. Quy cách kỹ thuật & Hướng dẫn sử dụng */}
+                      <div className="rd-section">
+                        <div className="rd-section-header">
+                          <Info size={15} />
+                          <span>
+                            {selectedEquipment.supplyType === 'CONSUMABLE'
+                              ? 'Hướng Dẫn Bảo Quản & Điều Kiện Lưu Kho'
+                              : 'Thông Số Kỹ Thuật & Hướng Dẫn Sử Dụng'}
+                          </span>
+                        </div>
+
+                        <div className="rd-callout">
+                          {specs}
+                        </div>
+                      </div >
+
+                      {/* 4. Nhật Ký Luân Chuyển & Biến Động Cơ Số (Audit Trail) */}
+                      {
+                        logs.length > 0 && (
+                          <div className="rd-section">
+                            <div className="rd-section-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <History size={15} color="#0284c7" />
+                                <span style={{ color: 'var(--dm-blue-text)' }}>Lịch Sử Luân Chuyển &amp; Biến Động Cơ Số</span>
+                              </div>
+                              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--dm-blue-text)', background: 'var(--dm-blue-bg)', padding: '1px 8px', borderRadius: 10 }}>
+                                {logs.length} biến động
+                              </span>
+                            </div>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4, maxHeight: 220, overflowY: 'auto' }}>
+                              {logs.map((logItem, idx) => {
+                                const isRestock = logItem.includes('Tiếp nhận tài trợ') || logItem.includes('Cấp bổ sung');
+                                const isReturn = logItem.includes('Rút hồi') || logItem.includes('Hoàn trả');
+                                const dotClr = isRestock ? '#16a34a' : isReturn ? '#d97706' : '#0284c7';
+
+                                return (
+                                  <div
+                                    key={idx}
+                                    style={{
+                                      padding: '6px 4px',
+                                      fontSize: 12.5,
+                                      color: 'var(--dm-text-secondary)',
+                                      display: 'flex',
+                                      alignItems: 'flex-start',
+                                      gap: 10,
+                                      lineHeight: 1.5,
+                                      borderBottom: idx < logs.length - 1 ? '1px solid var(--dm-border)' : 'none',
+                                    }}
+                                  >
+                                    <span
+                                      style={{
+                                        width: 7,
+                                        height: 7,
+                                        borderRadius: '50%',
+                                        background: dotClr,
+                                        flexShrink: 0,
+                                        marginTop: 6,
+                                      }}
+                                    />
+                                    <span style={{ fontWeight: 500 }}>{logItem}</span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )
+                      }
+                    </>
+                  );
+                })()}
+              </div>
+            )}
+          </DetailSheet>
+        );
+      })()}
+
+      {/* MODAL 7: ĐIỀU CHUYỂN / BÀN GIAO KHÍ TÀI (HỖ TRỢ CHỌN SỐ LƯỢNG) */}
+      {transferEquipmentTarget && (() => {
+        const currentTId = typeof transferEquipmentTarget.teamId === 'object' && transferEquipmentTarget.teamId
+          ? (transferEquipmentTarget.teamId as any)._id
+          : transferEquipmentTarget.teamId;
+        const currentOwnerName = typeof transferEquipmentTarget.teamId === 'object' && transferEquipmentTarget.teamId
+          ? (transferEquipmentTarget.teamId as any).name
+          : rescueTeams.find((t) => t._id === transferEquipmentTarget.teamId)?.name || '📦 Kho Tổng / Dự Trữ';
+        const isFromDepot = !currentTId;
+        const maxQty = transferEquipmentTarget.quantity;
+        const selectedQty = Math.min(maxQty, Math.max(1, Number(transferEquipmentQuantity) || 1));
+        const remainingQty = maxQty - selectedQty;
+
+        return (
+          <div className="executive-modal-backdrop" onClick={() => !isTransferringEquipment && setTransferEquipmentTarget(null)}>
+            <div className="executive-modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520, borderRadius: 16 }}>
+              <div className="executive-modal-header" style={{ borderBottom: '1px solid #e0f2fe', background: 'var(--dm-blue-bg)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: '50%',
+                      background: 'var(--dm-blue-bg)',
+                      border: '1px solid var(--dm-blue-border)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: 'var(--dm-blue-text)',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <ArrowRightLeft size={19} />
+                  </div>
+                  <div>
+                    <h3 className="executive-modal-title" style={{ color: 'var(--dm-blue-text)', fontSize: 16 }}>
+                      Điều Chuyển / Bàn Giao Trang Thiết Bị
+                    </h3>
+                    <p style={{ margin: 0, fontSize: 12, color: 'var(--dm-blue-text)' }}>
+                      Trang thiết bị: <strong>{transferEquipmentTarget.name}</strong>
+                    </p>
+                  </div>
+                </div>
                 <button
                   type="button"
-                  disabled={isUpdatingEquipment}
-                  className="coordination-action-btn outline"
-                  onClick={() => setEditEquipmentTarget(null)}
+                  className="executive-modal-close"
+                  onClick={() => !isTransferringEquipment && setTransferEquipmentTarget(null)}
                 >
-                  Hủy bỏ
-                </button>
-                <button
-                  type="submit"
-                  disabled={isUpdatingEquipment}
-                  className="coordination-action-btn primary"
-                >
-                  <Check size={14} />
-                  <span>{isUpdatingEquipment ? 'Đang lưu...' : 'Lưu Thay Đổi'}</span>
+                  <X size={18} />
                 </button>
               </div>
-            </form>
+
+              <form onSubmit={handleExecuteTransferEquipment} noValidate>
+                <div className="executive-modal-body" style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+                  {/* Tóm tắt nguồn điều chuyển */}
+                  <div
+                    style={{
+                      fontSize: 13,
+                      color: 'var(--dm-text-secondary)',
+                      background: 'var(--dm-surface-subtle)',
+                      padding: '10px 14px',
+                      borderRadius: 8,
+                      border: '1px solid var(--dm-border)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                    }}
+                  >
+                    <span>
+                      Đơn vị hiện tại: <strong style={{ color: 'var(--dm-text-strong)' }}>{currentOwnerName}</strong>
+                    </span>
+                    <span>
+                      Khả dụng: <strong style={{ color: 'var(--dm-blue-text)', fontSize: 14 }}>{maxQty} {transferEquipmentTarget.unit}</strong>
+                    </span>
+                  </div>
+
+                  {/* 1. Chọn đơn vị tiếp nhận */}
+                  <div className="executive-modal-field">
+                    <label className="executive-modal-label" style={{ fontWeight: 700, fontSize: 13, color: transferEquipmentErrors.team ? '#ef4444' : 'var(--dm-text-strong)' }}>
+                      Đơn vị tiếp nhận (*)
+                    </label>
+                    <select
+                      className="executive-modal-select"
+                      value={transferEquipmentTeamId}
+                      onChange={(e) => {
+                        setTransferEquipmentTeamId(e.target.value);
+                        if (transferEquipmentErrors.team) {
+                          setTransferEquipmentErrors((prev) => ({ ...prev, team: undefined }));
+                        }
+                      }}
+                      style={{
+                        border: transferEquipmentErrors.team ? '1.5px solid #ef4444' : '1px solid var(--dm-border-strong)',
+                        backgroundColor: transferEquipmentErrors.team ? 'var(--dm-red-bg)' : 'var(--dm-surface)',
+                        boxShadow: transferEquipmentErrors.team ? '0 0 0 3px rgba(239, 68, 68, 0.15)' : undefined,
+                        transition: 'all 0.2s ease',
+                      }}
+                    >
+                      <option value="">-- Chọn đơn vị tiếp nhận --</option>
+                      {!isFromDepot && (
+                        <option value="NONE">📦 Kho tổng dự trữ (Thu hồi về kho)</option>
+                      )}
+                      {rescueTeams
+                        .filter((team) => String(team._id) !== String(currentTId))
+                        .map((team) => (
+                          <option key={team._id} value={team._id}>
+                            🏢 {team.name} ({typeof team.areaId === 'object' && team.areaId ? (team.areaId as any).name : 'Toàn Xã'})
+                          </option>
+                        ))}
+                    </select>
+                    {transferEquipmentErrors.team && (
+                      <div style={{ color: '#ef4444', fontSize: 12, fontWeight: 600, marginTop: 4, display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <AlertTriangle size={14} />
+                        <span>{transferEquipmentErrors.team}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. Số lượng điều chuyển */}
+                  <div className="executive-modal-field" style={{ gap: 6 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <label className="executive-modal-label" style={{ fontWeight: 700, fontSize: 13, margin: 0, color: transferEquipmentErrors.quantity ? '#ef4444' : 'var(--dm-text-strong)' }}>
+                        Số lượng điều chuyển (*)
+                      </label>
+                      <span style={{ fontSize: 12, color: 'var(--dm-text-muted)' }}>
+                        Tối đa: <strong style={{ color: 'var(--dm-blue-text)' }}>{maxQty}</strong> {transferEquipmentTarget.unit}
+                      </span>
+                    </div>
+
+                    {/* Hộp nhập số lượng tích hợp liền mạch (Unified Input Bar) */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        border: transferEquipmentErrors.quantity ? '1.5px solid #ef4444' : '1.5px solid var(--dm-border-strong)',
+                        borderRadius: 10,
+                        background: transferEquipmentErrors.quantity ? 'var(--dm-red-bg)' : 'var(--dm-surface)',
+                        boxShadow: transferEquipmentErrors.quantity ? '0 0 0 3px rgba(239, 68, 68, 0.15)' : undefined,
+                        padding: '4px 8px 4px 14px',
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      <input
+                        type="number"
+                        min={1}
+                        max={maxQty}
+                        value={transferEquipmentQuantity}
+                        onChange={(e) => {
+                          const rawVal = e.target.value;
+                          if (rawVal === '') {
+                            setTransferEquipmentQuantity('' as any);
+                          } else {
+                            const val = parseInt(rawVal, 10);
+                            setTransferEquipmentQuantity(isNaN(val) ? ('' as any) : val);
+                          }
+                          if (transferEquipmentErrors.quantity) {
+                            setTransferEquipmentErrors((prev) => ({ ...prev, quantity: undefined }));
+                          }
+                        }}
+                        style={{
+                          flex: 1,
+                          border: 'none',
+                          outline: 'none',
+                          fontSize: 16,
+                          fontWeight: 700,
+                          color: 'var(--dm-text-strong)',
+                          background: 'transparent',
+                          padding: '6px 0',
+                          minWidth: 60,
+                        }}
+                      />
+
+                      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--dm-text-muted)', marginRight: 12 }}>
+                        {transferEquipmentTarget.unit}
+                      </span>
+
+                      {/* Nút trừ / cộng gọn trong hộp */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <button
+                          type="button"
+                          disabled={selectedQty <= 1}
+                          onClick={() => {
+                            setTransferEquipmentQuantity(Math.max(1, selectedQty - 1));
+                            if (transferEquipmentErrors.quantity) {
+                              setTransferEquipmentErrors((prev) => ({ ...prev, quantity: undefined }));
+                            }
+                          }}
+                          style={{
+                            width: 32,
+                            height: 32,
+                            borderRadius: 6,
+                            border: '1px solid var(--dm-border)',
+                            background: selectedQty <= 1 ? 'var(--dm-surface-subtle)' : 'var(--dm-surface-muted)',
+                            color: selectedQty <= 1 ? '#cbd5e1' : 'var(--dm-text-secondary)',
+                            cursor: selectedQty <= 1 ? 'not-allowed' : 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                          title="Giảm 1"
+                        >
+                          <Minus size={13} />
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={selectedQty >= maxQty}
+                          onClick={() => {
+                            setTransferEquipmentQuantity(Math.min(maxQty, selectedQty + 1));
+                            if (transferEquipmentErrors.quantity) {
+                              setTransferEquipmentErrors((prev) => ({ ...prev, quantity: undefined }));
+                            }
+                          }}
+                          style={{
+                            width: 32,
+                            height: 32,
+                            borderRadius: 6,
+                            border: '1px solid var(--dm-border)',
+                            background: selectedQty >= maxQty ? 'var(--dm-surface-subtle)' : 'var(--dm-surface-muted)',
+                            color: selectedQty >= maxQty ? '#cbd5e1' : 'var(--dm-text-secondary)',
+                            cursor: selectedQty >= maxQty ? 'not-allowed' : 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                          title="Tăng 1"
+                        >
+                          <Plus size={13} />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTransferEquipmentQuantity(maxQty);
+                            if (transferEquipmentErrors.quantity) {
+                              setTransferEquipmentErrors((prev) => ({ ...prev, quantity: undefined }));
+                            }
+                          }}
+                          style={{
+                            padding: '5px 10px',
+                            borderRadius: 6,
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            border: selectedQty === maxQty ? '1px solid #0284c7' : '1px solid var(--dm-blue-border)',
+                            background: selectedQty === maxQty ? '#0284c7' : 'var(--dm-blue-bg)',
+                            color: selectedQty === maxQty ? '#ffffff' : 'var(--dm-blue-text)',
+                            cursor: 'pointer',
+                            marginLeft: 4,
+                            transition: 'all 0.15s ease',
+                          }}
+                          title="Chọn toàn bộ số lượng"
+                        >
+                          Tất cả
+                        </button>
+                      </div>
+                    </div>
+
+                    {transferEquipmentErrors.quantity && (
+                      <div style={{ color: '#ef4444', fontSize: 12, fontWeight: 600, marginTop: 4, display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <AlertTriangle size={14} />
+                        <span>{transferEquipmentErrors.quantity}</span>
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, marginTop: 2 }}>
+                      <span style={{ color: remainingQty === 0 ? 'var(--dm-amber-text)' : 'var(--dm-green-text)', fontWeight: 600 }}>
+                        📦 Còn lại tại nguồn: <strong>{remainingQty} {transferEquipmentTarget.unit}</strong>
+                      </span>
+                      {maxQty > 1 && (
+                        <span style={{ color: 'var(--dm-text-muted)' }}>
+                          Bàn giao: <strong>{selectedQty}/{maxQty}</strong> {transferEquipmentTarget.unit}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 3. Lý do điều chuyển */}
+                  <div className="executive-modal-field">
+                    <label className="executive-modal-label" style={{ fontWeight: 700, fontSize: 13 }}>
+                      Lý do điều chuyển <span style={{ fontWeight: 400, color: 'var(--dm-text-muted)' }}>(tùy chọn)</span>
+                    </label>
+                    <input
+                      type="text"
+                      className="executive-modal-input"
+                      placeholder="VD: Cấp phát tăng cường ứng phó bão lũ..."
+                      value={transferEquipmentNote}
+                      onChange={(e) => setTransferEquipmentNote(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="executive-modal-footer" style={{ padding: '14px 24px', background: 'var(--dm-surface-subtle)', borderTop: '1px solid var(--dm-border)' }}>
+                  <button
+                    type="button"
+                    disabled={isTransferringEquipment}
+                    className="coordination-action-btn outline"
+                    onClick={() => setTransferEquipmentTarget(null)}
+                  >
+                    Hủy bỏ
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isTransferringEquipment}
+                    className="coordination-action-btn primary"
+                    style={{ background: '#0284c7', borderColor: '#0284c7', cursor: isTransferringEquipment ? 'not-allowed' : 'pointer' }}
+                  >
+                    <Check size={14} />
+                    <span>{isTransferringEquipment ? 'Đang bàn giao...' : `Xác Nhận Bàn Giao (${selectedQty} ${transferEquipmentTarget.unit})`}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* MODAL 8B: NHẬP THÊM SỐ LƯỢNG VÀO KHO (RESTOCK MODAL) */}
       {restockTarget && (() => {
@@ -7754,8 +7844,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
               <div
                 className="executive-modal-header"
                 style={{
-                  borderBottom: `1px solid ${restockSourceType === 'DEPOT' ? (isDepotEmpty ? '#fecaca' : '#bae6fd') : '#dcfce7'}`,
-                  background: restockSourceType === 'DEPOT' ? (isDepotEmpty ? '#fff1f2' : '#f0f9ff') : '#f0fdf4',
+                  borderBottom: `1px solid ${restockSourceType === 'DEPOT' ? (isDepotEmpty ? 'var(--dm-red-border)' : 'var(--dm-blue-border)') : '#dcfce7'}`,
+                  background: restockSourceType === 'DEPOT' ? (isDepotEmpty ? 'var(--dm-red-bg)' : 'var(--dm-blue-bg)') : 'var(--dm-green-bg)',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -7764,12 +7854,12 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       width: 38,
                       height: 38,
                       borderRadius: '50%',
-                      background: restockSourceType === 'DEPOT' ? (isDepotEmpty ? '#fee2e2' : '#e0f2fe') : '#dcfce7',
-                      border: `1px solid ${restockSourceType === 'DEPOT' ? (isDepotEmpty ? '#fecaca' : '#bae6fd') : '#bbf7d0'}`,
+                      background: restockSourceType === 'DEPOT' ? (isDepotEmpty ? 'var(--dm-red-bg)' : 'var(--dm-blue-bg)') : 'var(--dm-green-bg)',
+                      border: `1px solid ${restockSourceType === 'DEPOT' ? (isDepotEmpty ? 'var(--dm-red-border)' : 'var(--dm-blue-border)') : 'var(--dm-green-border)'}`,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: restockSourceType === 'DEPOT' ? (isDepotEmpty ? '#e11d48' : '#0284c7') : '#16a34a',
+                      color: restockSourceType === 'DEPOT' ? (isDepotEmpty ? 'var(--dm-red-text)' : 'var(--dm-blue-text)') : 'var(--dm-green-text)',
                       flexShrink: 0,
                     }}
                   >
@@ -7778,7 +7868,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   <div>
                     <h3
                       className="executive-modal-title"
-                      style={{ color: restockSourceType === 'DEPOT' ? (isDepotEmpty ? '#9f1239' : '#0369a1') : '#166534', fontSize: 16 }}
+                      style={{ color: restockSourceType === 'DEPOT' ? (isDepotEmpty ? '#9f1239' : 'var(--dm-blue-text)') : 'var(--dm-green-text)', fontSize: 16 }}
                     >
                       {restockSourceType === 'DEPOT'
                         ? 'Cấp Bổ Sung Từ Kho Tổng SOS'
@@ -7788,7 +7878,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       style={{
                         margin: 0,
                         fontSize: 12,
-                        color: restockSourceType === 'DEPOT' ? (isDepotEmpty ? '#be123c' : '#0284c7') : '#15803d',
+                        color: restockSourceType === 'DEPOT' ? (isDepotEmpty ? 'var(--dm-red-text)' : 'var(--dm-blue-text)') : 'var(--dm-green-text)',
                       }}
                     >
                       {restockTarget.name} ({restockTarget.serialNumber || 'Khí tài SOS'})
@@ -7814,19 +7904,19 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       justifyContent: 'space-between',
                       padding: '12px 16px',
                       borderRadius: 10,
-                      background: '#f8fafc',
-                      border: '1px solid #e2e8f0',
+                      background: 'var(--dm-surface-subtle)',
+                      border: '1px solid var(--dm-border)',
                     }}
                   >
                     <div>
-                      <div style={{ fontSize: 11, color: '#64748b', fontWeight: 700, textTransform: 'uppercase' }}>Tồn kho hiện tại của Đội</div>
-                      <div style={{ fontSize: 16, fontWeight: 800, color: '#0f172a', marginTop: 2 }}>
-                        {restockTarget.quantity} <span style={{ fontSize: 13, fontWeight: 600, color: '#64748b' }}>{restockTarget.unit}</span>
+                      <div style={{ fontSize: 11, color: 'var(--dm-text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>Tồn kho hiện tại của Đội</div>
+                      <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--dm-text-strong)', marginTop: 2 }}>
+                        {restockTarget.quantity} <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--dm-text-muted)' }}>{restockTarget.unit}</span>
                       </div>
                     </div>
                     <div style={{ textAlign: 'right' }}>
-                      <div style={{ fontSize: 11, color: '#64748b', fontWeight: 700, textTransform: 'uppercase' }}>Đơn vị quản lý</div>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: '#0284c7', marginTop: 2 }}>
+                      <div style={{ fontSize: 11, color: 'var(--dm-text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>Đơn vị quản lý</div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--dm-blue-text)', marginTop: 2 }}>
                         {isBelongingToTeam
                           ? (typeof restockTarget.teamId === 'object' && restockTarget.teamId
                             ? (restockTarget.teamId as any).name
@@ -7838,7 +7928,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
 
                   {/* 1. Ô CHỌN NGUỒN NHẬP (Tiếp nhận tài trợ trực tiếp / Lấy từ Kho Tổng) */}
                   <div className="executive-modal-field">
-                    <label className="executive-modal-label" style={{ fontWeight: 700, fontSize: 13, color: '#0f172a' }}>
+                    <label className="executive-modal-label" style={{ fontWeight: 700, fontSize: 13, color: 'var(--dm-text-strong)' }}>
                       Nguồn gốc nhập bổ sung (*)
                     </label>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 4 }}>
@@ -7848,8 +7938,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         style={{
                           padding: '12px 14px',
                           borderRadius: 10,
-                          border: restockSourceType === 'DONATION' ? '2px solid #16a34a' : '1px solid #cbd5e1',
-                          background: restockSourceType === 'DONATION' ? '#f0fdf4' : '#ffffff',
+                          border: restockSourceType === 'DONATION' ? '2px solid #16a34a' : '1px solid var(--dm-border-strong)',
+                          background: restockSourceType === 'DONATION' ? 'var(--dm-green-bg)' : 'var(--dm-surface)',
                           cursor: 'pointer',
                           transition: 'all 0.15s ease',
                           display: 'flex',
@@ -7865,11 +7955,11 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             onChange={() => setRestockSourceType('DONATION')}
                             style={{ accentColor: '#16a34a', cursor: 'pointer' }}
                           />
-                          <strong style={{ fontSize: 13, color: restockSourceType === 'DONATION' ? '#166534' : '#0f172a' }}>
+                          <strong style={{ fontSize: 13, color: restockSourceType === 'DONATION' ? 'var(--dm-green-text)' : 'var(--dm-text-strong)' }}>
                             Tiếp nhận tài trợ trực tiếp
                           </strong>
                         </div>
-                        <p style={{ margin: '0 0 0 24px', fontSize: 11.5, color: '#64748b', lineHeight: 1.4 }}>
+                        <p style={{ margin: '0 0 0 24px', fontSize: 11.5, color: 'var(--dm-text-muted)', lineHeight: 1.4 }}>
                           Nhận tài trợ / mua sắm tại chỗ. Cộng thẳng vào kho mà không trừ Kho Tổng.
                         </p>
                       </div>
@@ -7887,20 +7977,18 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         style={{
                           padding: '12px 14px',
                           borderRadius: 10,
-                          border:
-                            restockSourceType === 'DEPOT'
+                          border: restockSourceType === 'DEPOT'
                               ? isDepotEmpty
                                 ? '2px solid #ef4444'
                                 : '2px solid #0284c7'
-                              : '1px solid #cbd5e1',
-                          background:
-                            !isBelongingToTeam
-                              ? '#f8fafc'
+                              : '1px solid var(--dm-border-strong)',
+                          background: !isBelongingToTeam
+                              ? 'var(--dm-surface-subtle)'
                               : restockSourceType === 'DEPOT'
                                 ? isDepotEmpty
-                                  ? '#fff1f2'
-                                  : '#f0f9ff'
-                                : '#ffffff',
+                                  ? 'var(--dm-red-bg)'
+                                  : 'var(--dm-blue-bg)'
+                                : 'var(--dm-surface)',
                           cursor: !isBelongingToTeam ? 'not-allowed' : 'pointer',
                           opacity: !isBelongingToTeam ? 0.6 : 1,
                           transition: 'all 0.15s ease',
@@ -7924,7 +8012,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                               }}
                               style={{ accentColor: isDepotEmpty ? '#ef4444' : '#0284c7', cursor: !isBelongingToTeam ? 'not-allowed' : 'pointer' }}
                             />
-                            <strong style={{ fontSize: 13, color: restockSourceType === 'DEPOT' ? (isDepotEmpty ? '#991b1b' : '#0369a1') : '#0f172a' }}>
+                            <strong style={{ fontSize: 13, color: restockSourceType === 'DEPOT' ? (isDepotEmpty ? 'var(--dm-red-text)' : 'var(--dm-blue-text)') : 'var(--dm-text-strong)' }}>
                               Lấy từ Kho Tổng SOS
                             </strong>
                           </div>
@@ -7935,9 +8023,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                 fontWeight: 700,
                                 padding: '2px 7px',
                                 borderRadius: 10,
-                                background: depotAvailableQty > 0 ? '#dcfce7' : '#fee2e2',
-                                color: depotAvailableQty > 0 ? '#15803d' : '#b91c1c',
-                                border: `1px solid ${depotAvailableQty > 0 ? '#bbf7d0' : '#fecaca'}`,
+                                background: depotAvailableQty > 0 ? 'var(--dm-green-bg)' : 'var(--dm-red-bg)',
+                                color: depotAvailableQty > 0 ? 'var(--dm-green-text)' : 'var(--dm-red-text)',
+                                border: `1px solid ${depotAvailableQty > 0 ? 'var(--dm-green-border)' : 'var(--dm-red-border)'}`,
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: 4,
@@ -7949,7 +8037,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             </span>
                           )}
                         </div>
-                        <p style={{ margin: '0 0 0 24px', fontSize: 11.5, color: isDepotEmpty ? '#b91c1c' : '#64748b', lineHeight: 1.4 }}>
+                        <p style={{ margin: '0 0 0 24px', fontSize: 11.5, color: isDepotEmpty ? 'var(--dm-red-text)' : 'var(--dm-text-muted)', lineHeight: 1.4 }}>
                           {!isBelongingToTeam
                             ? 'Mặt hàng này hiện đã nằm ở Kho Tổng.'
                             : depotAvailableQty > 0
@@ -7966,8 +8054,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       style={{
                         padding: '12px 14px',
                         borderRadius: 10,
-                        background: '#fff1f2',
-                        border: '1px solid #fecdd3',
+                        background: 'var(--dm-red-bg)',
+                        border: '1px solid var(--dm-red-border)',
                         display: 'flex',
                         alignItems: 'flex-start',
                         gap: 10,
@@ -7978,7 +8066,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         <div style={{ fontSize: 13, fontWeight: 700, color: '#9f1239' }}>
                           Kho Tổng hiện có 0 {restockTarget.unit} (Hết hàng trong cơ sở dữ liệu)
                         </div>
-                        <div style={{ fontSize: 12, color: '#be123c', marginTop: 3, lineHeight: 1.4 }}>
+                        <div style={{ fontSize: 12, color: 'var(--dm-red-text)', marginTop: 3, lineHeight: 1.4 }}>
                           Hệ thống đã kiểm tra database: Kho Tổng SOS chưa có bản ghi dự trữ hoặc đã cấp phát hết mặt hàng này. Vui lòng chuyển sang <strong>"Tiếp nhận tài trợ trực tiếp"</strong> để tiếp nhận vào Đội, hoặc thực hiện nhập bổ sung vào Kho Tổng trước.
                         </div>
                       </div>
@@ -7996,7 +8084,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           style={{
                             fontSize: 12,
                             fontWeight: 700,
-                            color: depotAvailableQty > 0 ? '#0284c7' : '#dc2626',
+                            color: depotAvailableQty > 0 ? 'var(--dm-blue-text)' : 'var(--dm-red-text)',
                           }}
                         >
                           {depotAvailableQty > 0 ? (
@@ -8016,13 +8104,13 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           width: 38,
                           height: 38,
                           borderRadius: 8,
-                          border: '1px solid #cbd5e1',
-                          background: isDepotEmpty && restockSourceType === 'DEPOT' ? '#f1f5f9' : '#fff',
+                          border: '1px solid var(--dm-border-strong)',
+                          background: isDepotEmpty && restockSourceType === 'DEPOT' ? 'var(--dm-surface-muted)' : 'var(--dm-surface)',
                           cursor: isDepotEmpty && restockSourceType === 'DEPOT' ? 'not-allowed' : 'pointer',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          color: '#475569',
+                          color: 'var(--dm-text-secondary)',
                         }}
                       >
                         <Minus size={16} />
@@ -8038,8 +8126,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           fontSize: 16,
                           fontWeight: 800,
                           flex: 1,
-                          background: isDepotEmpty && restockSourceType === 'DEPOT' ? '#f1f5f9' : '#fff',
-                          color: isDepotEmpty && restockSourceType === 'DEPOT' ? '#94a3b8' : '#0f172a',
+                          background: isDepotEmpty && restockSourceType === 'DEPOT' ? 'var(--dm-surface-muted)' : 'var(--dm-surface)',
+                          color: isDepotEmpty && restockSourceType === 'DEPOT' ? 'var(--dm-text-muted)' : 'var(--dm-text-strong)',
                         }}
                         value={isDepotEmpty && restockSourceType === 'DEPOT' ? 0 : restockQuantity}
                         onChange={(e) => {
@@ -8066,13 +8154,13 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           width: 38,
                           height: 38,
                           borderRadius: 8,
-                          border: '1px solid #cbd5e1',
-                          background: isDepotEmpty && restockSourceType === 'DEPOT' ? '#f1f5f9' : '#fff',
+                          border: '1px solid var(--dm-border-strong)',
+                          background: isDepotEmpty && restockSourceType === 'DEPOT' ? 'var(--dm-surface-muted)' : 'var(--dm-surface)',
                           cursor: isDepotEmpty && restockSourceType === 'DEPOT' ? 'not-allowed' : 'pointer',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          color: '#475569',
+                          color: 'var(--dm-text-secondary)',
                         }}
                       >
                         <Plus size={16} />
@@ -8104,9 +8192,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                               fontSize: 12,
                               fontWeight: 700,
                               borderRadius: 6,
-                              border: '1px solid #e2e8f0',
-                              background: isOver ? '#f1f5f9' : '#f8fafc',
-                              color: isOver ? '#cbd5e1' : '#475569',
+                              border: '1px solid var(--dm-border)',
+                              background: isOver ? 'var(--dm-surface-muted)' : 'var(--dm-surface-subtle)',
+                              color: isOver ? '#cbd5e1' : 'var(--dm-text-secondary)',
                               cursor: isOver ? 'not-allowed' : 'pointer',
                             }}
                           >
@@ -8122,13 +8210,13 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     style={{
                       padding: '10px 14px',
                       borderRadius: 8,
-                      background: restockSourceType === 'DEPOT' ? (isDepotEmpty ? '#fff1f2' : '#f0f9ff') : '#f0fdf4',
-                      border: `1px solid ${restockSourceType === 'DEPOT' ? (isDepotEmpty ? '#fecdd3' : '#bae6fd') : '#bbf7d0'}`,
+                      background: restockSourceType === 'DEPOT' ? (isDepotEmpty ? 'var(--dm-red-bg)' : 'var(--dm-blue-bg)') : 'var(--dm-green-bg)',
+                      border: `1px solid ${restockSourceType === 'DEPOT' ? (isDepotEmpty ? 'var(--dm-red-border)' : 'var(--dm-blue-border)') : 'var(--dm-green-border)'}`,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       fontSize: 13,
-                      color: restockSourceType === 'DEPOT' ? (isDepotEmpty ? '#be123c' : '#0369a1') : '#166534',
+                      color: restockSourceType === 'DEPOT' ? (isDepotEmpty ? 'var(--dm-red-text)' : 'var(--dm-blue-text)') : 'var(--dm-green-text)',
                     }}
                   >
                     <span>
@@ -8142,7 +8230,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       style={{
                         fontSize: 15,
                         fontWeight: 800,
-                        color: restockSourceType === 'DEPOT' ? (isDepotEmpty ? '#e11d48' : '#0284c7') : '#15803d',
+                        color: restockSourceType === 'DEPOT' ? (isDepotEmpty ? 'var(--dm-red-text)' : 'var(--dm-blue-text)') : 'var(--dm-green-text)',
                       }}
                     >
                       {newTotalQty} {restockTarget.unit}
@@ -8170,7 +8258,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   </div>
                 </div>
 
-                <div className="executive-modal-footer" style={{ padding: '14px 24px', background: '#f8fafc', borderTop: '1px solid #e2e8f0' }}>
+                <div className="executive-modal-footer" style={{ padding: '14px 24px', background: 'var(--dm-surface-subtle)', borderTop: '1px solid var(--dm-border)' }}>
                   <button
                     type="button"
                     disabled={isRestocking}
@@ -8190,10 +8278,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             ? '#94a3b8'
                             : '#0284c7'
                           : '#16a34a',
-                      borderColor:
-                        restockSourceType === 'DEPOT'
+                      borderColor: restockSourceType === 'DEPOT'
                           ? isDepotEmpty
-                            ? '#94a3b8'
+                            ? 'var(--dm-border-strong)'
                             : '#0284c7'
                           : '#16a34a',
                       cursor: restockSourceType === 'DEPOT' && isDepotEmpty ? 'not-allowed' : 'pointer',
@@ -8229,29 +8316,29 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
         return (
           <div className="executive-modal-backdrop" onClick={() => !isConsuming && setConsumeTarget(null)}>
             <div className="executive-modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 540, borderRadius: 16 }}>
-              <div className="executive-modal-header" style={{ borderBottom: '1px solid #bae6fd', background: '#f0f9ff' }}>
+              <div className="executive-modal-header" style={{ borderBottom: '1px solid var(--dm-blue-border)', background: 'var(--dm-blue-bg)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <div
                     style={{
                       width: 38,
                       height: 38,
                       borderRadius: '50%',
-                      background: '#e0f2fe',
-                      border: '1px solid #bae6fd',
+                      background: 'var(--dm-blue-bg)',
+                      border: '1px solid var(--dm-blue-border)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: '#0284c7',
+                      color: 'var(--dm-blue-text)',
                       flexShrink: 0,
                     }}
                   >
                     <Send size={18} />
                   </div>
                   <div>
-                    <h3 className="executive-modal-title" style={{ color: '#0369a1', fontSize: 16 }}>
+                    <h3 className="executive-modal-title" style={{ color: 'var(--dm-blue-text)', fontSize: 16 }}>
                       Xuất Cấp Cứu Trợ Dân Sinh Khẩn Cấp
                     </h3>
-                    <p style={{ margin: 0, fontSize: 12, color: '#0284c7' }}>
+                    <p style={{ margin: 0, fontSize: 12, color: 'var(--dm-blue-text)' }}>
                       Xuất kho trực tiếp cho người dân ngập lụt, cô lập hoặc điểm tập kết cứu nạn
                     </p>
                   </div>
@@ -8271,25 +8358,25 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   <div style={{
                     padding: '12px 16px',
                     borderRadius: 10,
-                    background: '#f8fafc',
-                    border: '1px solid #e2e8f0',
+                    background: 'var(--dm-surface-subtle)',
+                    border: '1px solid var(--dm-border)',
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center'
                   }}>
                     <div>
-                      <div style={{ fontWeight: 800, fontSize: 15, color: '#0f172a' }}>
+                      <div style={{ fontWeight: 800, fontSize: 15, color: 'var(--dm-text-strong)' }}>
                         {consumeTarget.name}
                       </div>
-                      <div style={{ fontSize: 12, color: '#64748b', marginTop: 3 }}>
-                        Lô hàng: <span style={{ fontFamily: 'monospace', fontWeight: 600, color: '#334155' }}>{consumeTarget.serialNumber || 'Không có mã'}</span> • Kho: <strong>{ownerName}</strong>
+                      <div style={{ fontSize: 12, color: 'var(--dm-text-muted)', marginTop: 3 }}>
+                        Lô hàng: <span style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--dm-text-secondary)' }}>{consumeTarget.serialNumber || 'Không có mã'}</span> • Kho: <strong>{ownerName}</strong>
                       </div>
                     </div>
                     <div style={{ textAlign: 'right' }}>
-                      <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', fontWeight: 700 }}>
+                      <div style={{ fontSize: 11, color: 'var(--dm-text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
                         Tồn kho khả dụng
                       </div>
-                      <div style={{ fontSize: 18, fontWeight: 900, color: '#0284c7' }}>
+                      <div style={{ fontSize: 18, fontWeight: 900, color: 'var(--dm-blue-text)' }}>
                         {maxQty} <span style={{ fontSize: 13, fontWeight: 600 }}>{consumeTarget.unit}</span>
                       </div>
                     </div>
@@ -8304,10 +8391,10 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       style={{
                         display: 'flex',
                         alignItems: 'center',
-                        border: '1.5px solid #cbd5e1',
+                        border: '1.5px solid var(--dm-border-strong)',
                         borderRadius: 10,
                         padding: '4px 10px',
-                        background: '#ffffff',
+                        background: 'var(--dm-surface)',
                       }}
                     >
                       <input
@@ -8325,14 +8412,14 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           flex: 1,
                           fontSize: 16,
                           fontWeight: 800,
-                          color: '#0f172a',
+                          color: 'var(--dm-text-strong)',
                           background: 'transparent',
                           padding: '6px 0',
                           minWidth: 60,
                         }}
                       />
 
-                      <span style={{ fontSize: 13, fontWeight: 600, color: '#64748b', marginRight: 12 }}>
+                      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--dm-text-muted)', marginRight: 12 }}>
                         {consumeTarget.unit}
                       </span>
 
@@ -8346,9 +8433,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             width: 32,
                             height: 32,
                             borderRadius: 6,
-                            border: '1px solid #e2e8f0',
-                            background: currentQty <= 1 ? '#f8fafc' : '#f1f5f9',
-                            color: currentQty <= 1 ? '#cbd5e1' : '#334155',
+                            border: '1px solid var(--dm-border)',
+                            background: currentQty <= 1 ? 'var(--dm-surface-subtle)' : 'var(--dm-surface-muted)',
+                            color: currentQty <= 1 ? '#cbd5e1' : 'var(--dm-text-secondary)',
                             cursor: currentQty <= 1 ? 'not-allowed' : 'pointer',
                             display: 'flex',
                             alignItems: 'center',
@@ -8367,9 +8454,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             width: 32,
                             height: 32,
                             borderRadius: 6,
-                            border: '1px solid #e2e8f0',
-                            background: currentQty >= maxQty ? '#f8fafc' : '#f1f5f9',
-                            color: currentQty >= maxQty ? '#cbd5e1' : '#334155',
+                            border: '1px solid var(--dm-border)',
+                            background: currentQty >= maxQty ? 'var(--dm-surface-subtle)' : 'var(--dm-surface-muted)',
+                            color: currentQty >= maxQty ? '#cbd5e1' : 'var(--dm-text-secondary)',
                             cursor: currentQty >= maxQty ? 'not-allowed' : 'pointer',
                             display: 'flex',
                             alignItems: 'center',
@@ -8390,9 +8477,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                               borderRadius: 6,
                               fontSize: 11.5,
                               fontWeight: 700,
-                              border: currentQty === 10 ? '1px solid #0284c7' : '1px solid #e2e8f0',
-                              background: currentQty === 10 ? '#0284c7' : '#f1f5f9',
-                              color: currentQty === 10 ? '#ffffff' : '#334155',
+                              border: currentQty === 10 ? '1px solid #0284c7' : '1px solid var(--dm-border)',
+                              background: currentQty === 10 ? '#0284c7' : 'var(--dm-surface-muted)',
+                              color: currentQty === 10 ? '#ffffff' : 'var(--dm-text-secondary)',
                               cursor: 'pointer',
                             }}
                           >
@@ -8408,9 +8495,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                               borderRadius: 6,
                               fontSize: 11.5,
                               fontWeight: 700,
-                              border: currentQty === 50 ? '1px solid #0284c7' : '1px solid #e2e8f0',
-                              background: currentQty === 50 ? '#0284c7' : '#f1f5f9',
-                              color: currentQty === 50 ? '#ffffff' : '#334155',
+                              border: currentQty === 50 ? '1px solid #0284c7' : '1px solid var(--dm-border)',
+                              background: currentQty === 50 ? '#0284c7' : 'var(--dm-surface-muted)',
+                              color: currentQty === 50 ? '#ffffff' : 'var(--dm-text-secondary)',
                               cursor: 'pointer',
                             }}
                           >
@@ -8426,9 +8513,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             borderRadius: 6,
                             fontSize: 11.5,
                             fontWeight: 700,
-                            border: currentQty === maxQty ? '1px solid #0284c7' : '1px solid #bae6fd',
-                            background: currentQty === maxQty ? '#0284c7' : '#f0f9ff',
-                            color: currentQty === maxQty ? '#ffffff' : '#0369a1',
+                            border: currentQty === maxQty ? '1px solid #0284c7' : '1px solid var(--dm-blue-border)',
+                            background: currentQty === maxQty ? '#0284c7' : 'var(--dm-blue-bg)',
+                            color: currentQty === maxQty ? '#ffffff' : 'var(--dm-blue-text)',
                             cursor: 'pointer',
                             marginLeft: 2,
                             transition: 'all 0.15s ease',
@@ -8441,10 +8528,10 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     </div>
 
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, marginTop: 4 }}>
-                      <span style={{ color: remainingQty === 0 ? '#dc2626' : remainingQty <= (consumeTarget.minThreshold || 20) ? '#d97706' : '#15803d', fontWeight: 600 }}>
+                      <span style={{ color: remainingQty === 0 ? 'var(--dm-red-text)' : remainingQty <= (consumeTarget.minThreshold || 20) ? 'var(--dm-amber-text)' : 'var(--dm-green-text)', fontWeight: 600 }}>
                         📦 Còn lại trong kho: <strong>{remainingQty} {consumeTarget.unit}</strong> {remainingQty === 0 ? '(Sẽ hết kho)' : remainingQty <= (consumeTarget.minThreshold || 20) ? '⚠️ (Dưới ngưỡng tồn)' : ''}
                       </span>
-                      <span style={{ color: '#64748b' }}>
+                      <span style={{ color: 'var(--dm-text-muted)' }}>
                         Tỷ lệ xuất: <strong>{Math.round((currentQty / maxQty) * 100)}%</strong>
                       </span>
                     </div>
@@ -8468,7 +8555,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   {/* 3. Ghi chú điều phối / Biên bản bàn giao */}
                   <div className="executive-modal-field">
                     <label className="executive-modal-label" style={{ fontWeight: 700, fontSize: 13 }}>
-                      Ghi chú / Người đại diện nhận hàng <span style={{ fontWeight: 400, color: '#94a3b8' }}>(tùy chọn)</span>
+                      Ghi chú / Người đại diện nhận hàng <span style={{ fontWeight: 400, color: 'var(--dm-text-muted)' }}>(tùy chọn)</span>
                     </label>
                     <textarea
                       rows={2}
@@ -8480,7 +8567,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   </div>
                 </div>
 
-                <div className="executive-modal-footer" style={{ padding: '14px 24px', background: '#f8fafc', borderTop: '1px solid #e2e8f0' }}>
+                <div className="executive-modal-footer" style={{ padding: '14px 24px', background: 'var(--dm-surface-subtle)', borderTop: '1px solid var(--dm-border)' }}>
                   <button
                     type="button"
                     disabled={isConsuming}
@@ -8505,77 +8592,6 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
         );
       })()}
 
-      {/* THANH TÁC VỤ NỔI KHI CÓ MẶT HÀNG ĐƯỢC TÍCH CHỌN TỪ BẢNG */}
-      {selectedTableItemIds.length > 0 && !isBatchConsumeOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: 24,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 990,
-            background: '#0f172a',
-            color: '#ffffff',
-            padding: '10px 18px',
-            borderRadius: 50,
-            boxShadow: '0 10px 30px rgba(0, 0, 0, 0.35)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 14,
-            border: '1px solid #334155',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
-            <CheckCircle2 size={16} color="#38bdf8" />
-            <span>
-              Đã tích chọn <strong style={{ color: '#38bdf8' }}>{selectedTableItemIds.length}</strong> mặt hàng
-            </span>
-          </div>
-          <div style={{ width: 1, height: 18, background: '#334155' }} />
-          <button
-            type="button"
-            onClick={() => handleOpenBatchConsumeModal()}
-            style={{
-              background: '#0284c7',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: 20,
-              padding: '7px 16px',
-              fontSize: 12.5,
-              fontWeight: 700,
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              boxShadow: '0 2px 8px rgba(2, 132, 199, 0.4)',
-            }}
-          >
-            <PackageCheck size={15} />
-            <span>Lập lệnh điều phối &amp; Xuất kho ngay</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSelectedTableItemIds([])}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: '#94a3b8',
-              fontSize: 12,
-              fontWeight: 600,
-              cursor: 'pointer',
-              padding: '4px 6px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 3,
-            }}
-            title="Hủy bỏ tích chọn"
-          >
-            <X size={12} />
-            <span>Hủy chọn</span>
-          </button>
-        </div>
-      )}
-
       {/* MODAL 10: PHIẾU XUẤT CẤP CỨU TRỢ TỔNG HỢP (XUẤT NHIỀU MẶT HÀNG CÙNG LÚC TỪ KHO TỔNG) */}
       {isBatchConsumeOpen && (() => {
         // Chỉ lấy các mặt hàng còn tồn kho tại KHO TỔNG / DỰ TRỮ (không lấy hàng đã giao cho các Đội)
@@ -8589,29 +8605,29 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
         return (
           <div className="executive-modal-backdrop" onClick={() => !isSubmittingBatchConsume && setIsBatchConsumeOpen(false)}>
             <div className="executive-modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 760, width: '96%', borderRadius: 16 }}>
-              <div className="executive-modal-header" style={{ borderBottom: '1px solid #bae6fd', background: '#f0f9ff', padding: '14px 22px' }}>
+              <div className="executive-modal-header" style={{ borderBottom: '1px solid var(--dm-blue-border)', background: 'var(--dm-blue-bg)', padding: '14px 22px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <div
                     style={{
                       width: 36,
                       height: 36,
                       borderRadius: 10,
-                      background: '#e0f2fe',
-                      border: '1px solid #bae6fd',
+                      background: 'var(--dm-blue-bg)',
+                      border: '1px solid var(--dm-blue-border)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: '#0284c7',
+                      color: 'var(--dm-blue-text)',
                       flexShrink: 0,
                     }}
                   >
                     <PackageCheck size={18} />
                   </div>
                   <div>
-                    <h3 className="executive-modal-title" style={{ color: '#0369a1', fontSize: 16 }}>
+                    <h3 className="executive-modal-title" style={{ color: 'var(--dm-blue-text)', fontSize: 16 }}>
                       Phiếu Xuất Kho &amp; Lệnh Điều Phối Tiếp Tế
                     </h3>
-                    <p style={{ margin: 0, fontSize: 12, color: '#0284c7' }}>
+                    <p style={{ margin: 0, fontSize: 12, color: 'var(--dm-blue-text)' }}>
                       Xuất cấp từ <strong>Kho Tổng / Dự Trữ</strong> cho Đội cứu hộ hoặc cấp trực tiếp tại kho
                     </p>
                   </div>
@@ -8630,10 +8646,10 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   {/* 1. Chọn phương thức xuất cấp (Segmented Switcher 1 hàng siêu gọn) */}
                   <div style={{
                     display: 'flex',
-                    background: '#f1f5f9',
+                    background: 'var(--dm-surface-muted)',
                     padding: 3,
                     borderRadius: 10,
-                    border: '1px solid #e2e8f0',
+                    border: '1px solid var(--dm-border)',
                     gap: 4,
                   }}>
                     <button
@@ -8648,8 +8664,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         padding: '8px 14px',
                         borderRadius: 8,
                         border: 'none',
-                        background: batchDispatchMode === 'ASSIGN_TEAM' ? '#ffffff' : 'transparent',
-                        color: batchDispatchMode === 'ASSIGN_TEAM' ? '#0369a1' : '#64748b',
+                        background: batchDispatchMode === 'ASSIGN_TEAM' ? 'var(--dm-surface)' : 'transparent',
+                        color: batchDispatchMode === 'ASSIGN_TEAM' ? 'var(--dm-blue-text)' : 'var(--dm-text-muted)',
                         fontWeight: batchDispatchMode === 'ASSIGN_TEAM' ? 700 : 500,
                         fontSize: 13,
                         boxShadow: batchDispatchMode === 'ASSIGN_TEAM' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
@@ -8672,8 +8688,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         padding: '8px 14px',
                         borderRadius: 8,
                         border: 'none',
-                        background: batchDispatchMode === 'DIRECT' ? '#ffffff' : 'transparent',
-                        color: batchDispatchMode === 'DIRECT' ? '#0369a1' : '#64748b',
+                        background: batchDispatchMode === 'DIRECT' ? 'var(--dm-surface)' : 'transparent',
+                        color: batchDispatchMode === 'DIRECT' ? 'var(--dm-blue-text)' : 'var(--dm-text-muted)',
                         fontWeight: batchDispatchMode === 'DIRECT' ? 700 : 500,
                         fontSize: 13,
                         boxShadow: batchDispatchMode === 'DIRECT' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
@@ -8691,8 +8707,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     <div style={{
                       padding: '12px 14px',
                       borderRadius: 12,
-                      background: '#f8fafc',
-                      border: '1px solid #e2e8f0',
+                      background: 'var(--dm-surface-subtle)',
+                      border: '1px solid var(--dm-border)',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 10,
@@ -8704,15 +8720,15 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         {/* Cột 1: Đội cứu hộ */}
                         <div className="executive-modal-field" style={{ minWidth: 0 }}>
                           <div style={{ height: 26, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, margin: 0 }}>
-                            <label style={{ fontWeight: 700, fontSize: 12, color: '#0f172a', margin: 0, display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+                            <label style={{ fontWeight: 700, fontSize: 12, color: 'var(--dm-text-strong)', margin: 0, display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
                               <span>Đội cứu hộ nhận lệnh</span>
                               <span style={{ color: '#ef4444' }}>*</span>
                             </label>
                             <span style={{
                               fontSize: 11,
                               fontWeight: 600,
-                              color: activeRescueTeams.length > 0 ? '#0284c7' : '#d97706',
-                              background: activeRescueTeams.length > 0 ? '#e0f2fe' : '#fef3c7',
+                              color: activeRescueTeams.length > 0 ? 'var(--dm-blue-text)' : 'var(--dm-amber-text)',
+                              background: activeRescueTeams.length > 0 ? 'var(--dm-blue-bg)' : 'var(--dm-amber-bg)',
                               padding: '2px 8px',
                               borderRadius: 12,
                               display: 'inline-flex',
@@ -8732,7 +8748,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             value={batchTeamId}
                             onChange={(e) => setBatchTeamId(e.target.value)}
                             style={{
-                              background: '#ffffff',
+                              background: 'var(--dm-surface)',
                               fontWeight: 600,
                               width: '100%',
                               height: 38,
@@ -8740,8 +8756,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                               maxHeight: 38,
                               boxSizing: 'border-box',
                               fontSize: 12.5,
-                              color: '#0f172a',
-                              border: '1px solid #cbd5e1',
+                              color: 'var(--dm-text-strong)',
+                              border: '1px solid var(--dm-border-strong)',
                               borderRadius: 8,
                               padding: '0 10px',
                             }}
@@ -8807,30 +8823,30 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                               <div style={{
                                 marginTop: 4,
                                 padding: '5px 8px',
-                                background: isInactive ? '#fef2f2' : isBusy ? '#fffbeb' : '#f0f9ff',
-                                border: isInactive ? '1px solid #fecaca' : isBusy ? '1px solid #fde68a' : '1px solid #bae6fd',
+                                background: isInactive ? 'var(--dm-red-bg)' : isBusy ? 'var(--dm-amber-bg)' : 'var(--dm-blue-bg)',
+                                border: isInactive ? '1px solid var(--dm-red-border)' : isBusy ? '1px solid var(--dm-amber-border)' : '1px solid var(--dm-blue-border)',
                                 borderRadius: 7,
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'space-between',
                                 gap: 8,
                                 fontSize: 11,
-                                color: '#334155',
+                                color: 'var(--dm-text-secondary)',
                               }}>
                                 <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                  <span style={{ fontWeight: 700, color: '#0369a1' }}>👤 {lName || 'Chưa chỉ định'}</span>
+                                  <span style={{ fontWeight: 700, color: 'var(--dm-blue-text)' }}>👤 {lName || 'Chưa chỉ định'}</span>
                                   {lPhone && (
-                                    <a href={`tel:${lPhone}`} style={{ color: '#0284c7', textDecoration: 'none', fontWeight: 600 }}>
+                                    <a href={`tel:${lPhone}`} style={{ color: 'var(--dm-blue-text)', textDecoration: 'none', fontWeight: 600 }}>
                                       ({lPhone})
                                     </a>
                                   )}
                                 </div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-                                  {memberCount > 0 && <span style={{ color: '#64748b' }}>👥 {memberCount} QS</span>}
+                                  {memberCount > 0 && <span style={{ color: 'var(--dm-text-muted)' }}>👥 {memberCount} QS</span>}
                                   <span style={{
                                     fontWeight: 700,
                                     fontSize: 10,
-                                    color: isInactive ? '#dc2626' : isBusy ? '#d97706' : '#16a34a',
+                                    color: isInactive ? 'var(--dm-red-text)' : isBusy ? 'var(--dm-amber-text)' : 'var(--dm-green-text)',
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                     gap: 3,
@@ -8847,7 +8863,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         {/* Cột 2: Địa điểm tiếp tế / Vùng ngập */}
                         <div className="executive-modal-field" style={{ minWidth: 0 }}>
                           <div style={{ height: 26, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, margin: 0 }}>
-                            <label style={{ fontWeight: 700, fontSize: 12, color: '#0f172a', margin: 0, display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+                            <label style={{ fontWeight: 700, fontSize: 12, color: 'var(--dm-text-strong)', margin: 0, display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
                               <span>Địa điểm tiếp tế / Vùng ngập</span>
                               <span style={{ color: '#ef4444' }}>*</span>
                             </label>
@@ -8903,7 +8919,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           {/* Gợi ý điểm sơ tán an toàn (nếu có điểm hợp lệ) */}
                           {suggestedSafeLocations.filter(isValidSafeLocationItem).length > 0 && (
                             <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-                              <span style={{ fontSize: 10, color: '#64748b', fontWeight: 600 }}>Gợi ý:</span>
+                              <span style={{ fontSize: 10, color: 'var(--dm-text-muted)', fontWeight: 600 }}>Gợi ý:</span>
                               {suggestedSafeLocations
                                 .filter(isValidSafeLocationItem)
                                 .slice(0, 3)
@@ -8931,9 +8947,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                         fontSize: 10,
                                         padding: '2px 6px',
                                         borderRadius: 5,
-                                        background: isSelected ? '#e0f2fe' : '#ffffff',
-                                        border: isSelected ? '1px solid #0284c7' : '1px solid #cbd5e1',
-                                        color: isSelected ? '#0369a1' : '#334155',
+                                        background: isSelected ? 'var(--dm-blue-bg)' : 'var(--dm-surface)',
+                                        border: isSelected ? '1px solid #0284c7' : '1px solid var(--dm-border-strong)',
+                                        color: isSelected ? 'var(--dm-blue-text)' : 'var(--dm-text-secondary)',
                                         fontWeight: isSelected ? 700 : 500,
                                         cursor: 'pointer',
                                         display: 'inline-flex',
@@ -8956,8 +8972,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       {/* Hàng 2: Người liên hệ / SĐT tại điểm ngập */}
                       <div className="executive-modal-field">
                         <div style={{ height: 20, display: 'flex', alignItems: 'center', margin: 0 }}>
-                          <label style={{ fontSize: 11.5, fontWeight: 600, color: '#475569', margin: 0 }}>
-                            Người liên hệ / SĐT tại điểm ngập <span style={{ color: '#94a3b8', fontWeight: 400 }}>(tùy chọn)</span>
+                          <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--dm-text-secondary)', margin: 0 }}>
+                            Người liên hệ / SĐT tại điểm ngập <span style={{ color: 'var(--dm-text-muted)', fontWeight: 400 }}>(tùy chọn)</span>
                           </label>
                         </div>
                         <input
@@ -8967,13 +8983,13 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           value={batchRecipientName}
                           onChange={(e) => setBatchRecipientName(e.target.value)}
                           style={{
-                            background: '#ffffff',
+                            background: 'var(--dm-surface)',
                             width: '100%',
                             height: 36,
                             minHeight: 36,
                             maxHeight: 36,
                             borderRadius: 8,
-                            border: '1px solid #cbd5e1',
+                            border: '1px solid var(--dm-border-strong)',
                             padding: '0 10px',
                             fontSize: 12,
                             boxSizing: 'border-box',
@@ -8986,8 +9002,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                     <div style={{
                       padding: '12px 14px',
                       borderRadius: 12,
-                      background: '#f8fafc',
-                      border: '1px solid #e2e8f0',
+                      background: 'var(--dm-surface-subtle)',
+                      border: '1px solid var(--dm-border)',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 10,
@@ -8995,7 +9011,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                       boxSizing: 'border-box',
                     }}>
                       <div className="executive-modal-field">
-                        <label className="executive-modal-label" style={{ fontWeight: 700, fontSize: 12, color: '#0f172a', marginBottom: 4 }}>
+                        <label className="executive-modal-label" style={{ fontWeight: 700, fontSize: 12, color: 'var(--dm-text-strong)', marginBottom: 4 }}>
                           Địa bàn / Điểm cần tiếp nhận cứu trợ <span style={{ color: '#ef4444' }}>*</span>
                         </label>
                         <DestinationAutocompleteInput
@@ -9023,8 +9039,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
 
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, width: '100%', boxSizing: 'border-box' }}>
                         <div className="executive-modal-field">
-                          <label className="executive-modal-label" style={{ fontSize: 11.5, fontWeight: 600, color: '#475569', marginBottom: 2 }}>
-                            Người đại diện nhận hàng <span style={{ color: '#94a3b8' }}>(tùy chọn)</span>
+                          <label className="executive-modal-label" style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--dm-text-secondary)', marginBottom: 2 }}>
+                            Người đại diện nhận hàng <span style={{ color: 'var(--dm-text-muted)' }}>(tùy chọn)</span>
                           </label>
                           <input
                             type="text"
@@ -9032,13 +9048,13 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             placeholder="VD: Nguyễn Văn A (Trưởng thôn)..."
                             value={batchRecipientName}
                             onChange={(e) => setBatchRecipientName(e.target.value)}
-                            style={{ background: '#ffffff', width: '100%', borderRadius: 8, border: '1px solid #cbd5e1', padding: '7px 10px', fontSize: 12 }}
+                            style={{ background: 'var(--dm-surface)', width: '100%', borderRadius: 8, border: '1px solid var(--dm-border-strong)', padding: '7px 10px', fontSize: 12 }}
                           />
                         </div>
 
                         <div className="executive-modal-field">
-                          <label className="executive-modal-label" style={{ fontSize: 11.5, fontWeight: 600, color: '#475569', marginBottom: 2 }}>
-                            Số điện thoại liên hệ <span style={{ color: '#94a3b8' }}>(tùy chọn)</span>
+                          <label className="executive-modal-label" style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--dm-text-secondary)', marginBottom: 2 }}>
+                            Số điện thoại liên hệ <span style={{ color: 'var(--dm-text-muted)' }}>(tùy chọn)</span>
                           </label>
                           <input
                             type="text"
@@ -9046,7 +9062,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             placeholder="VD: 0912.xxx.xxx..."
                             value={batchNote}
                             onChange={(e) => setBatchNote(e.target.value)}
-                            style={{ background: '#ffffff', width: '100%', borderRadius: 8, border: '1px solid #cbd5e1', padding: '7px 10px', fontSize: 12 }}
+                            style={{ background: 'var(--dm-surface)', width: '100%', borderRadius: 8, border: '1px solid var(--dm-border-strong)', padding: '7px 10px', fontSize: 12 }}
                           />
                         </div>
                       </div>
@@ -9057,10 +9073,10 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontWeight: 700, fontSize: 13, color: '#0f172a' }}>
+                        <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--dm-text-strong)' }}>
                           Danh mục mặt hàng xuất kho ({totalItemsCount})
                         </span>
-                        <span style={{ fontSize: 11, color: '#64748b' }}>
+                        <span style={{ fontSize: 11, color: 'var(--dm-text-muted)' }}>
                           (Cả Thiết bị cứu hộ &amp; Nhu yếu phẩm)
                         </span>
                       </div>
@@ -9073,9 +9089,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                           gap: 4,
                           fontSize: 11.5,
                           fontWeight: 700,
-                          color: '#0284c7',
-                          background: '#e0f2fe',
-                          border: '1px solid #bae6fd',
+                          color: 'var(--dm-blue-text)',
+                          background: 'var(--dm-blue-bg)',
+                          border: '1px solid var(--dm-blue-border)',
                           padding: '4px 10px',
                           borderRadius: 6,
                           cursor: 'pointer',
@@ -9092,9 +9108,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         style={{
                           padding: '28px 16px',
                           textAlign: 'center',
-                          background: '#ffffff',
+                          background: 'var(--dm-surface)',
                           borderRadius: 10,
-                          border: '1.5px dashed #cbd5e1',
+                          border: '1.5px dashed var(--dm-border-strong)',
                           display: 'flex',
                           flexDirection: 'column',
                           alignItems: 'center',
@@ -9102,20 +9118,20 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                         }}
                       >
                         <Package size={32} color="#94a3b8" />
-                        <span style={{ fontWeight: 700, fontSize: 13, color: '#334155' }}>
+                        <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--dm-text-secondary)' }}>
                           Chưa có mặt hàng nào trong phiếu xuất
                         </span>
-                        <span style={{ fontSize: 11.5, color: '#64748b' }}>
+                        <span style={{ fontSize: 11.5, color: 'var(--dm-text-muted)' }}>
                           Bấm nút <strong>"+ Thêm mặt hàng"</strong> ở trên, hoặc đóng phiếu để <strong>tích chọn nhanh từ bảng kho</strong> bên ngoài.
                         </span>
                       </div>
                     ) : (
                       <div
                         style={{
-                          border: '1px solid #e2e8f0',
+                          border: '1px solid var(--dm-border)',
                           borderRadius: 10,
                           overflow: 'hidden',
-                          background: '#ffffff',
+                          background: 'var(--dm-surface)',
                           boxShadow: '0 1px 2px rgba(0,0,0,0.02)',
                         }}
                       >
@@ -9127,11 +9143,11 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                             gap: 8,
                             alignItems: 'center',
                             padding: '8px 12px',
-                            background: '#f8fafc',
-                            borderBottom: '1px solid #e2e8f0',
+                            background: 'var(--dm-surface-subtle)',
+                            borderBottom: '1px solid var(--dm-border)',
                             fontSize: 11,
                             fontWeight: 700,
-                            color: '#64748b',
+                            color: 'var(--dm-text-muted)',
                             textTransform: 'uppercase',
                             letterSpacing: '0.03em',
                           }}
@@ -9161,8 +9177,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                   gap: 8,
                                   alignItems: 'center',
                                   padding: '7px 12px',
-                                  background: idx % 2 === 0 ? '#ffffff' : '#fafafa',
-                                  borderBottom: idx === batchItems.length - 1 ? 'none' : '1px solid #f1f5f9',
+                                  background: idx % 2 === 0 ? 'var(--dm-surface)' : '#fafafa',
+                                  borderBottom: idx === batchItems.length - 1 ? 'none' : '1px solid var(--dm-border)',
                                   transition: 'background 0.15s ease',
                                 }}
                               >
@@ -9171,8 +9187,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                   width: 22,
                                   height: 22,
                                   borderRadius: 5,
-                                  background: '#f1f5f9',
-                                  color: '#475569',
+                                  background: 'var(--dm-surface-muted)',
+                                  color: 'var(--dm-text-secondary)',
                                   fontSize: 11,
                                   fontWeight: 800,
                                   display: 'flex',
@@ -9192,12 +9208,12 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                       width: '100%',
                                       height: 33,
                                       borderRadius: 6,
-                                      border: '1px solid #cbd5e1',
-                                      background: '#ffffff',
+                                      border: '1px solid var(--dm-border-strong)',
+                                      background: 'var(--dm-surface)',
                                       padding: '0 8px',
                                       fontSize: 12.5,
                                       fontWeight: 600,
-                                      color: '#0f172a',
+                                      color: 'var(--dm-text-strong)',
                                       outline: 'none',
                                       cursor: 'pointer',
                                       boxSizing: 'border-box',
@@ -9231,9 +9247,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                     textAlign: 'center',
                                     fontSize: 10.5,
                                     fontWeight: 700,
-                                    color: isDurable ? '#15803d' : '#b45309',
-                                    background: isDurable ? '#ecfdf5' : '#fef3c7',
-                                    border: '1px solid ' + (isDurable ? '#bbf7d0' : '#fde68a'),
+                                    color: isDurable ? 'var(--dm-green-text)' : 'var(--dm-amber-text)',
+                                    background: isDurable ? 'var(--dm-green-bg)' : 'var(--dm-amber-bg)',
+                                    border: '1px solid ' + (isDurable ? 'var(--dm-green-border)' : 'var(--dm-amber-border)'),
                                     padding: '3px 0',
                                     borderRadius: 5,
                                     whiteSpace: 'nowrap',
@@ -9249,7 +9265,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                   style={{
                                     textAlign: 'center',
                                     fontSize: 11.5,
-                                    color: '#0f172a',
+                                    color: 'var(--dm-text-strong)',
                                     fontWeight: 600,
                                     whiteSpace: 'nowrap',
                                     overflow: 'hidden',
@@ -9257,8 +9273,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                   }}
                                   title={`${maxStock} ${unitName}`}
                                 >
-                                  <strong style={{ color: '#0284c7' }}>{maxStock}</strong>{' '}
-                                  <span style={{ color: '#64748b', fontSize: 11 }}>{unitName}</span>
+                                  <strong style={{ color: 'var(--dm-blue-text)' }}>{maxStock}</strong>{' '}
+                                  <span style={{ color: 'var(--dm-text-muted)', fontSize: 11 }}>{unitName}</span>
                                 </div>
 
                                 {/* Cột 5: Bộ điều khiển số lượng xuất (cố định 135px) */}
@@ -9267,9 +9283,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                     style={{
                                       display: 'flex',
                                       alignItems: 'center',
-                                      border: '1px solid #cbd5e1',
+                                      border: '1px solid var(--dm-border-strong)',
                                       borderRadius: 6,
-                                      background: '#ffffff',
+                                      background: 'var(--dm-surface)',
                                       height: 29,
                                       padding: '0 2px',
                                       boxSizing: 'border-box',
@@ -9284,8 +9300,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                         height: 21,
                                         borderRadius: 4,
                                         border: 'none',
-                                        background: bi.quantity <= 1 ? 'transparent' : '#f1f5f9',
-                                        color: bi.quantity <= 1 ? '#cbd5e1' : '#334155',
+                                        background: bi.quantity <= 1 ? 'transparent' : 'var(--dm-surface-muted)',
+                                        color: bi.quantity <= 1 ? '#cbd5e1' : 'var(--dm-text-secondary)',
                                         cursor: bi.quantity <= 1 ? 'not-allowed' : 'pointer',
                                         display: 'flex',
                                         alignItems: 'center',
@@ -9311,7 +9327,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                         textAlign: 'center',
                                         fontWeight: 800,
                                         fontSize: 12,
-                                        color: '#0f172a',
+                                        color: 'var(--dm-text-strong)',
                                         background: 'transparent',
                                         padding: 0,
                                       }}
@@ -9326,8 +9342,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                         height: 21,
                                         borderRadius: 4,
                                         border: 'none',
-                                        background: bi.quantity >= maxStock ? 'transparent' : '#f1f5f9',
-                                        color: bi.quantity >= maxStock ? '#cbd5e1' : '#334155',
+                                        background: bi.quantity >= maxStock ? 'transparent' : 'var(--dm-surface-muted)',
+                                        color: bi.quantity >= maxStock ? '#cbd5e1' : 'var(--dm-text-secondary)',
                                         cursor: bi.quantity >= maxStock ? 'not-allowed' : 'pointer',
                                         display: 'flex',
                                         alignItems: 'center',
@@ -9345,9 +9361,9 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                       style={{
                                         fontSize: 10,
                                         fontWeight: 700,
-                                        color: bi.quantity === maxStock ? '#15803d' : '#0284c7',
-                                        background: bi.quantity === maxStock ? '#dcfce7' : '#f0f9ff',
-                                        border: bi.quantity === maxStock ? '1px solid #86efac' : '1px solid #bae6fd',
+                                        color: bi.quantity === maxStock ? 'var(--dm-green-text)' : 'var(--dm-blue-text)',
+                                        background: bi.quantity === maxStock ? 'var(--dm-green-bg)' : 'var(--dm-blue-bg)',
+                                        border: bi.quantity === maxStock ? '1px solid var(--dm-green-border)' : '1px solid var(--dm-blue-border)',
                                         borderRadius: 5,
                                         padding: '0 6px',
                                         height: 27,
@@ -9368,8 +9384,8 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                                     onClick={() => handleRemoveBatchItem(idx)}
                                     style={{
                                       border: 'none',
-                                      background: '#fee2e2',
-                                      color: '#dc2626',
+                                      background: 'var(--dm-red-bg)',
+                                      color: 'var(--dm-red-text)',
                                       borderRadius: 6,
                                       width: 26,
                                       height: 26,
@@ -9396,17 +9412,17 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({
                 {/* Footer với Tóm tắt số lượng & Nút hành động */}
                 <div className="executive-modal-footer" style={{
                   padding: '12px 22px',
-                  background: '#f8fafc',
-                  borderTop: '1px solid #e2e8f0',
+                  background: 'var(--dm-surface-subtle)',
+                  borderTop: '1px solid var(--dm-border)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#475569' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--dm-text-secondary)' }}>
                     <span>Tổng xuất:</span>
-                    <strong style={{ color: '#0369a1' }}>{totalItemsCount} mặt hàng</strong>
+                    <strong style={{ color: 'var(--dm-blue-text)' }}>{totalItemsCount} mặt hàng</strong>
                     <span>•</span>
-                    <strong style={{ color: '#16a34a' }}>{totalUnitsCount.toLocaleString('vi-VN')} đơn vị</strong>
+                    <strong style={{ color: 'var(--dm-green-text)' }}>{totalUnitsCount.toLocaleString('vi-VN')} đơn vị</strong>
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

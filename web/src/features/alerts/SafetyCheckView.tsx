@@ -4,11 +4,20 @@ import {
   fetchSafetyChecksApi,
   createSafetyCheckApi,
   closeSafetyCheckApi,
+  deleteSafetyCheckApi,
   fetchSafetyCheckResponsesApi,
   type SafetyCheckItem,
   type SafetyCheckResponseItem,
   type CreateSafetyCheckPayload,
 } from '@/api/safetyCheck.api';
+import {
+  ExcelExportButton,
+  TableBulkActionBar,
+  TableRowCheckbox,
+  TableSelectAllCheckbox,
+  runBulkOperation,
+  useTableSelection,
+} from '@/components/common/TableBulkKit';
 import {
   fetchAdministrativeAreas,
   findRootProvinceId,
@@ -16,7 +25,7 @@ import {
   getSelectedWardValue,
 } from '@/api/area.api';
 import { toast } from '@/components/common/toast';
-import { SearchableSelect } from '@/components/common/SearchableSelect';
+import { DaNangAreaSelect } from '@/components/common/DaNangAreaSelect';
 import {
   exportWorkbookSheets,
   buildSheetFormHeader,
@@ -33,13 +42,14 @@ import {
   X,
   MapPin,
   Square,
-  FileSpreadsheet,
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
   ExternalLink,
   AlertTriangle,
 } from 'lucide-react';
+import { DetailSheet } from '@/components/common/DetailSheet';
+import { SyncLogoLoader } from '@/components/common/SyncLogoLoader';
 import './SafetyCheckView.css';
 
 export interface SafetyCheckViewProps {
@@ -56,7 +66,7 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
   );
 
   const [safetyChecks, setSafetyChecks] = useState<SafetyCheckItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [areas, setAreas] = useState<any[]>([]);
 
   // Filter & Search
@@ -193,19 +203,19 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
     switch (type) {
       case 'STORM':
       case 'TYPHOON':
-        return { label: 'Bão / ATNĐ', icon: '🌀', color: '#0284c7', bg: '#f0f9ff', border: '#bae6fd' };
+        return { label: 'Bão / ATNĐ', icon: '🌀', color: 'var(--dm-blue-text)', bg: 'var(--dm-blue-bg)', border: 'var(--dm-blue-border)' };
       case 'FLOOD':
-        return { label: 'Mưa lũ, Ngập úng', icon: '🌊', color: '#0369a1', bg: '#e0f2fe', border: '#7dd3fc' };
+        return { label: 'Mưa lũ, Ngập úng', icon: '🌊', color: 'var(--dm-blue-text)', bg: 'var(--dm-blue-bg)', border: 'var(--dm-blue-border)' };
       case 'FLASH_FLOOD':
-        return { label: 'Lũ quét khẩn cấp', icon: '⚡', color: '#b45309', bg: '#fef3c7', border: '#fde68a' };
+        return { label: 'Lũ quét khẩn cấp', icon: '⚡', color: 'var(--dm-amber-text)', bg: 'var(--dm-amber-bg)', border: 'var(--dm-amber-border)' };
       case 'LANDSLIDE':
-        return { label: 'Sạt lở đất', icon: '⛰️', color: '#92400e', bg: '#fef3c7', border: '#fde68a' };
+        return { label: 'Sạt lở đất', icon: '⛰️', color: 'var(--dm-amber-text)', bg: 'var(--dm-amber-bg)', border: 'var(--dm-amber-border)' };
       case 'HEAVY_RAIN':
-        return { label: 'Mưa dông lốc sét', icon: '🌧️', color: '#0891b2', bg: '#ecfeff', border: '#a5f3fc' };
+        return { label: 'Mưa dông lốc sét', icon: '🌧️', color: 'var(--dm-blue-text)', bg: 'var(--dm-blue-bg)', border: 'var(--dm-blue-border)' };
       case 'FIRE':
-        return { label: 'Hỏa hoạn, Cháy nổ', icon: '🔥', color: '#dc2626', bg: '#fef2f2', border: '#fecaca' };
+        return { label: 'Hỏa hoạn, Cháy nổ', icon: '🔥', color: 'var(--dm-red-text)', bg: 'var(--dm-red-bg)', border: 'var(--dm-red-border)' };
       default:
-        return { label: 'Thiên tai / Sự cố', icon: '⚠️', color: '#d97706', bg: '#fffbeb', border: '#fde68a' };
+        return { label: 'Thiên tai / Sự cố', icon: '⚠️', color: 'var(--dm-amber-text)', bg: 'var(--dm-amber-bg)', border: 'var(--dm-amber-border)' };
     }
   };
 
@@ -293,6 +303,54 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
   const startIndex = (safeCurrentPage - 1) * PAGE_SIZE;
   const paginatedChecks = filteredAndSortedChecks.slice(startIndex, startIndex + PAGE_SIZE);
 
+  const checkSelection = useTableSelection(
+    paginatedChecks.map((c) => c._id),
+    filteredAndSortedChecks.map((c) => c._id)
+  );
+
+  const handleBulkCloseChecks = async () => {
+    const ids = Array.from(checkSelection.selectedIds);
+    const activeIds = ids.filter((id) => {
+      const target = safetyChecks.find((c) => c._id === id);
+      return target && target.status === 'ACTIVE';
+    });
+    if (activeIds.length === 0) {
+      toast.info('Các đợt kiểm tra đã chọn đều đã kết thúc.');
+      checkSelection.clearSelection();
+      return;
+    }
+    const { succeeded, failed } = await runBulkOperation(activeIds, (id) => closeSafetyCheckApi(id));
+    if (succeeded.length > 0) {
+      toast.success(`Đã đóng ${succeeded.length} đợt kiểm tra an toàn.`);
+      if (viewingCheck && succeeded.includes(viewingCheck._id)) {
+        setViewingCheck({ ...viewingCheck, status: 'CLOSED' });
+      }
+    }
+    if (failed.length > 0) {
+      toast.error(`Không thể đóng ${failed.length} đợt: ${failed[0].error}`);
+    }
+    checkSelection.clearSelection();
+    await loadSafetyChecks();
+    window.dispatchEvent(new CustomEvent('sos_data_updated'));
+  };
+
+  const handleBulkDeleteChecks = async () => {
+    const ids = Array.from(checkSelection.selectedIds);
+    const { succeeded, failed } = await runBulkOperation(ids, (id) => deleteSafetyCheckApi(id));
+    if (succeeded.length > 0) {
+      toast.success(`Đã xóa ${succeeded.length} đợt kiểm tra an toàn.`);
+      if (viewingCheck && succeeded.includes(viewingCheck._id)) {
+        setViewingCheck(null);
+      }
+    }
+    if (failed.length > 0) {
+      toast.error(`Không thể xóa ${failed.length} đợt: ${failed[0].error}`);
+    }
+    checkSelection.clearSelection();
+    await loadSafetyChecks();
+    window.dispatchEvent(new CustomEvent('sos_data_updated'));
+  };
+
   // Đổi cột sắp xếp
   const handleSort = (field: typeof sortField) => {
     if (sortField === field) {
@@ -307,12 +365,12 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
 
   const renderSortIcon = (field: typeof sortField) => {
     if (sortField !== field) {
-      return <ArrowUpDown size={12} style={{ color: '#94a3b8', marginLeft: '6px', opacity: 0.6 }} />;
+      return <ArrowUpDown size={12} style={{ color: 'var(--dm-text-muted)', marginLeft: '6px', opacity: 0.6 }} />;
     }
     return sortOrder === 'asc' ? (
-      <ArrowUp size={12} style={{ color: '#0284c7', marginLeft: '6px' }} />
+      <ArrowUp size={12} style={{ color: 'var(--dm-blue-text)', marginLeft: '6px' }} />
     ) : (
-      <ArrowDown size={12} style={{ color: '#0284c7', marginLeft: '6px' }} />
+      <ArrowDown size={12} style={{ color: 'var(--dm-blue-text)', marginLeft: '6px' }} />
     );
   };
 
@@ -603,23 +661,26 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
     };
   };
 
-  // Xuất file Excel toàn bộ các đợt kiểm tra an toàn (mỗi đợt 1 tab Excel kèm đủ danh sách người phản hồi)
-  const handleExportChecksCsv = async () => {
-    if (filteredAndSortedChecks.length === 0) {
+  // Xuất file Excel các đợt kiểm tra an toàn (mỗi đợt 1 tab Excel kèm đủ danh sách người phản hồi)
+  const handleExportChecksCsv = async (onlySelected = false) => {
+    const exportList = onlySelected
+      ? filteredAndSortedChecks.filter((c) => checkSelection.selectedIds.has(c._id))
+      : filteredAndSortedChecks;
+    if (exportList.length === 0) {
       toast.warning('Không có đợt kiểm tra an toàn nào để xuất.');
       return;
     }
     setExportingAllChecks(true);
     try {
       const responsesByCheck = await Promise.all(
-        filteredAndSortedChecks.map((c) => fetchAllResponsesForCheck(c._id))
+        exportList.map((c) => fetchAllResponsesForCheck(c._id))
       );
 
-      const sheets: SheetSpec[] = filteredAndSortedChecks.map((check, idx) =>
+      const sheets: SheetSpec[] = exportList.map((check, idx) =>
         buildSafetyCheckSheet(
           check,
           responsesByCheck[idx] || [],
-          filteredAndSortedChecks.length > 1 ? `Đợt ${idx + 1} - ` : ''
+          exportList.length > 1 ? `Đợt ${idx + 1} - ` : ''
         )
       );
 
@@ -677,30 +738,12 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
 
   const actionButtons = (
     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-      <button
-        type="button"
-        onClick={handleExportChecksCsv}
-        disabled={exportingAllChecks || filteredAndSortedChecks.length === 0}
+      <ExcelExportButton
+        onClick={() => handleExportChecksCsv(false)}
+        loading={exportingAllChecks}
+        disabled={filteredAndSortedChecks.length === 0}
         title="Xuất biểu mẫu Excel: mỗi đợt kiểm tra an toàn là 1 tab kèm đầy đủ người phản hồi"
-        style={{
-          padding: '7px 12px',
-          borderRadius: 8,
-          border: '1px solid #bbf7d0',
-          background: '#f0fdf4',
-          color: '#15803d',
-          fontWeight: 600,
-          fontSize: 13,
-          cursor: exportingAllChecks || filteredAndSortedChecks.length === 0 ? 'not-allowed' : 'pointer',
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 6,
-          whiteSpace: 'nowrap',
-          opacity: exportingAllChecks || filteredAndSortedChecks.length === 0 ? 0.65 : 1,
-        }}
-      >
-        {exportingAllChecks ? <RefreshCw size={14} className="fa-spin" /> : <FileSpreadsheet size={14} />}
-        <span>{exportingAllChecks ? 'Đang xuất Excel...' : 'Xuất Excel'}</span>
-      </button>
+      />
 
       <button
         type="button"
@@ -742,10 +785,10 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
         <div className="sc-header-card">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <ShieldCheck size={18} color="#0284c7" />
-            <span style={{ color: '#64748b', fontWeight: 500, fontSize: '13.5px' }}>
+            <span style={{ color: 'var(--dm-text-muted)', fontWeight: 500, fontSize: '13.5px' }}>
               Phạm vi quản trị:
             </span>
-            <strong style={{ color: '#0f172a', fontWeight: 700, fontSize: '14px' }}>
+            <strong style={{ color: 'var(--dm-text-strong)', fontWeight: 700, fontSize: '14px' }}>
               {daNangProvince?.name || 'Thành phố Đà Nẵng'}
             </strong>
           </div>
@@ -781,33 +824,17 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
             </button>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '12.5px', color: '#64748b', fontWeight: 500 }}>
-                Phường/Xã (Đà Nẵng):
-              </span>
-              <SearchableSelect
+              <DaNangAreaSelect
                 className="sos-clean-sort-select"
-                ariaLabel="Lọc theo Phường / Xã Đà Nẵng"
-                searchPlaceholder="Tìm nhanh Phường / Xã..."
+                wards={daNangWards}
+                allValue=""
+                valueKey="_id"
                 value={getSelectedWardValue(areaFilter, daNangWardIds, canonicalAreaIdMap)}
                 onChange={(wId) => {
                   setAreaFilter(wId || 'ALL');
                   setCurrentPage(1);
                   setJumpPageInput('1');
                 }}
-                triggerStyle={{ minWidth: '230px' }}
-                options={[
-                  {
-                    value: '',
-                    label: `Tất cả Phường / Xã Đà Nẵng (${daNangWards.length})`,
-                    keywords: 'tat ca toan thanh pho da nang',
-                  },
-                  ...daNangWards.map((w) => ({
-                    value: w._id,
-                    label: w.name,
-                    badgeText: w.code || undefined,
-                    keywords: `${w.name} ${w.code || ''}`,
-                  })),
-                ]}
               />
             </div>
           </div>
@@ -815,23 +842,23 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
           {/* Quick Stats Strip */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', fontSize: '12.5px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ color: '#64748b' }}>Tổng số đợt:</span>
-              <strong style={{ color: '#0284c7' }}>{kpis.total} đợt</strong>
+              <span style={{ color: 'var(--dm-text-muted)' }}>Tổng số đợt:</span>
+              <strong style={{ color: 'var(--dm-blue-text)' }}>{kpis.total} đợt</strong>
             </div>
-            <div style={{ width: 1, height: 14, background: '#cbd5e1' }} />
+            <div style={{ width: 1, height: 14, background: 'var(--dm-border)' }} />
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ color: '#64748b' }}>Đang mở:</span>
-              <strong style={{ color: '#16a34a' }}>{kpis.active} đợt</strong>
+              <span style={{ color: 'var(--dm-text-muted)' }}>Đang mở:</span>
+              <strong style={{ color: 'var(--dm-green-text)' }}>{kpis.active} đợt</strong>
             </div>
-            <div style={{ width: 1, height: 14, background: '#cbd5e1' }} />
+            <div style={{ width: 1, height: 14, background: 'var(--dm-border)' }} />
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ color: '#64748b' }}>Người an toàn:</span>
-              <strong style={{ color: '#16a34a' }}>{kpis.totalSafe.toLocaleString()}</strong>
+              <span style={{ color: 'var(--dm-text-muted)' }}>Người an toàn:</span>
+              <strong style={{ color: 'var(--dm-green-text)' }}>{kpis.totalSafe.toLocaleString()}</strong>
             </div>
-            <div style={{ width: 1, height: 14, background: '#cbd5e1' }} />
+            <div style={{ width: 1, height: 14, background: 'var(--dm-border)' }} />
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ color: '#64748b' }}>Cần cứu hộ:</span>
-              <strong style={{ color: '#dc2626' }}>{kpis.totalNeedHelp.toLocaleString()}</strong>
+              <span style={{ color: 'var(--dm-text-muted)' }}>Cần cứu hộ:</span>
+              <strong style={{ color: 'var(--dm-red-text)' }}>{kpis.totalNeedHelp.toLocaleString()}</strong>
             </div>
           </div>
         </div>
@@ -880,7 +907,7 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           {/* Lọc loại thiên tai */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ fontSize: '12.5px', color: '#64748b', fontWeight: 500, whiteSpace: 'nowrap' }}>
+            <span style={{ fontSize: '12.5px', color: 'var(--dm-text-muted)', fontWeight: 500, whiteSpace: 'nowrap' }}>
               Thiên tai:
             </span>
             <select
@@ -905,7 +932,7 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
 
           {/* Sắp xếp đa tiêu chí */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ fontSize: '12.5px', color: '#64748b', fontWeight: 500, whiteSpace: 'nowrap' }}>
+            <span style={{ fontSize: '12.5px', color: 'var(--dm-text-muted)', fontWeight: 500, whiteSpace: 'nowrap' }}>
               Sắp xếp:
             </span>
             <select
@@ -950,7 +977,7 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                   setCurrentPage(1);
                   setJumpPageInput('1');
                 }}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: '#94a3b8' }}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: 'var(--dm-text-muted)' }}
               >
                 <X size={14} />
               </button>
@@ -970,10 +997,32 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
           flexDirection: 'column',
         }}
       >
+        <TableBulkActionBar
+          selectedCount={checkSelection.selectedCount}
+          totalFilteredCount={filteredAndSortedChecks.length}
+          unitLabel="đợt kiểm tra"
+          onSelectAllFiltered={checkSelection.selectAllFiltered}
+          onClearSelection={checkSelection.clearSelection}
+          onExportSelected={() => handleExportChecksCsv(true)}
+          onCloseSelected={handleBulkCloseChecks}
+          closeLabel="Đóng đợt đã chọn"
+          closeConfirmTitle={`Đóng ${checkSelection.selectedCount} đợt kiểm tra đã chọn?`}
+          closeConfirmDesc="Các đợt đang mở sẽ được kết thúc ngay lập tức và ngừng nhận phản hồi mới."
+          onDeleteSelected={handleBulkDeleteChecks}
+          deleteLabel="Xóa đã chọn"
+        />
         <div style={{ flex: 1, overflowY: 'auto', overflowX: 'auto', minHeight: 0 }}>
           <table className="sos-clean-table">
             <thead>
               <tr>
+                <th className="sos-checkbox-col">
+                  <TableSelectAllCheckbox
+                    checked={checkSelection.allVisibleSelected}
+                    indeterminate={checkSelection.someVisibleSelected}
+                    disabled={paginatedChecks.length === 0}
+                    onChange={checkSelection.toggleSelectVisible}
+                  />
+                </th>
                 <th style={{ width: '48px', minWidth: '48px', maxWidth: '48px', textAlign: 'center', padding: '10px 6px' }}>STT</th>
                 <th
                   className={`sortable ${sortField === 'title' ? 'sorted' : ''}`}
@@ -1035,19 +1084,18 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', padding: '48px 20px', color: '#64748b' }}>
-                    <RefreshCw size={28} className="fa-spin" style={{ margin: '0 auto 10px auto', color: '#0284c7' }} />
-                    <div style={{ fontSize: '13.5px', fontWeight: 600 }}>Đang tải danh sách đợt kiểm tra an toàn...</div>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: '16px 20px' }}>
+                    <SyncLogoLoader size="md" message="Đang tải danh sách đợt kiểm tra an toàn..." />
                   </td>
                 </tr>
               ) : totalItems === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', padding: '48px 20px', color: '#64748b' }}>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: '48px 20px', color: 'var(--dm-text-muted)' }}>
                     <ShieldCheck size={36} color="#94a3b8" style={{ margin: '0 auto 10px auto' }} />
-                    <div style={{ fontSize: '14px', fontWeight: 700, color: '#1e293b', marginBottom: 4 }}>
+                    <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--dm-text-body)', marginBottom: 4 }}>
                       Chưa có đợt kiểm tra an toàn nào phù hợp
                     </div>
-                    <div style={{ fontSize: '12.5px', color: '#64748b', marginBottom: 12 }}>
+                    <div style={{ fontSize: '12.5px', color: 'var(--dm-text-muted)', marginBottom: 12 }}>
                       {isAuthority
                         ? 'Bấm nút "Tạo Đợt Kiểm Tra Mới" để phát thông báo xác nhận đến người dân trên địa bàn.'
                         : 'Bấm nút "Tạo Đợt Kiểm Tra Mới" để phát động kiểm tra tình hình người dân trong vùng thiên tai.'}
@@ -1078,8 +1126,15 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                       style={{ cursor: 'pointer' }}
                       title="Nhấn để xem chi tiết phản hồi người dân"
                     >
+                      <td className="sos-checkbox-col" onClick={(e) => e.stopPropagation()}>
+                        <TableRowCheckbox
+                          checked={checkSelection.isSelected(check._id)}
+                          onChange={() => checkSelection.toggleRow(check._id)}
+                          ariaLabel={`Chọn đợt ${check.title}`}
+                        />
+                      </td>
                       {/* 0. STT */}
-                      <td style={{ textAlign: 'center', width: '45px', color: '#64748b', fontWeight: 600 }}>
+                      <td style={{ textAlign: 'center', width: '45px', color: 'var(--muted-foreground)', fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
                         {startIndex + idx + 1}
                       </td>
 
@@ -1104,14 +1159,7 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                             <span>{disasterInfo.icon}</span>
                           </div>
                           <div style={{ flex: 1, minWidth: 0 }}>
-                            <div
-                              style={{
-                                fontWeight: 700,
-                                color: '#2563eb',
-                                fontSize: '13.5px',
-                                lineHeight: '1.4',
-                              }}
-                            >
+                            <div className="ch-tbl-primary">
                               {check.title}
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '3px', flexWrap: 'wrap' }}>
@@ -1120,9 +1168,9 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   gap: '4px',
-                                  padding: '1px 6px',
+                                  padding: '1px 7px',
                                   borderRadius: '4px',
-                                  fontSize: '11px',
+                                  fontSize: '11.5px',
                                   fontWeight: 600,
                                   backgroundColor: disasterInfo.bg,
                                   color: disasterInfo.color,
@@ -1138,63 +1186,45 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
 
                       {/* 2. Địa bàn & Phạm vi */}
                       <td>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                              padding: '3px 8px',
-                              borderRadius: '6px',
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              background: '#f8fafc',
-                              color: '#1e293b',
-                              border: '1px solid #cbd5e1',
-                              width: 'fit-content',
-                            }}
-                          >
-                            <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#0284c7' }} />
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                          <span className="ch-tbl-body" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--primary)', flexShrink: 0 }} />
                             {check.areaName || 'Toàn hệ thống'}
                           </span>
-                          <span style={{ fontSize: '11px', color: '#64748b', paddingLeft: '4px' }}>
+                          <span className="ch-tbl-meta" style={{ paddingLeft: '12px' }}>
                             Phạm vi:{' '}
-                            <strong>
-                              {check.scope === 'WARD'
-                                ? 'Phường / Xã'
-                                : check.scope === 'PROVINCE'
-                                  ? 'Tỉnh / TP'
-                                  : 'Toàn hệ thống'}
-                            </strong>
+                            {check.scope === 'WARD'
+                              ? 'Phường / Xã'
+                              : check.scope === 'PROVINCE'
+                                ? 'Tỉnh / TP'
+                                : 'Toàn hệ thống'}
                           </span>
                         </div>
                       </td>
 
                       {/* 3. Thống kê phản hồi */}
                       <td>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                          <div style={{ fontSize: '12px' }}>
-                            <span style={{ color: '#0f172a', fontWeight: 600 }}>
-                              <strong style={{ color: '#16a34a' }}>{safeCount}</strong> an toàn •{' '}
-                              <strong style={{ color: needHelpCount > 0 ? '#dc2626' : '#64748b' }}>
-                                {needHelpCount}
-                              </strong>{' '}
-                              cần trợ giúp
-                            </span>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                          <div className="ch-tbl-body" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                            <strong style={{ color: 'var(--dm-green-text)', fontWeight: 600 }}>{safeCount}</strong> an toàn ·{' '}
+                            <strong style={{ color: needHelpCount > 0 ? 'var(--dm-red-text)' : 'var(--muted-foreground)', fontWeight: 600 }}>
+                              {needHelpCount}
+                            </strong>{' '}
+                            cần trợ giúp
                           </div>
 
-                          <div style={{ fontSize: '11px', color: '#64748b' }}>
-                            Đã phản hồi: <strong>{totalResp}</strong> người dân
+                          <div className="ch-tbl-meta" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                            Đã phản hồi: {totalResp} người dân
                           </div>
                         </div>
                       </td>
 
                       {/* 4. Thời gian phát động */}
                       <td>
-                        <div style={{ fontSize: '12.5px', color: '#0f172a', fontWeight: 600 }}>
+                        <div className="ch-tbl-body" style={{ fontVariantNumeric: 'tabular-nums' }}>
                           {formatDateTime(check.createdAt)}
                         </div>
-                        <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                        <div className="ch-tbl-meta" style={{ marginTop: '2px', fontVariantNumeric: 'tabular-nums' }}>
                           {check.endTime ? `Kết thúc: ${formatDateTime(check.endTime)}` : 'Đang duy trì'}
                         </div>
                       </td>
@@ -1210,9 +1240,9 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                             borderRadius: '5px',
                             fontSize: '11.5px',
                             fontWeight: 600,
-                            background: check.status === 'ACTIVE' ? '#f0fdf4' : '#f8fafc',
-                            color: check.status === 'ACTIVE' ? '#15803d' : '#64748b',
-                            border: `1px solid ${check.status === 'ACTIVE' ? '#bbf7d0' : '#cbd5e1'}`,
+                            background: check.status === 'ACTIVE' ? 'var(--dm-green-bg)' : 'var(--dm-surface-subtle)',
+                            color: check.status === 'ACTIVE' ? 'var(--dm-green-text)' : 'var(--dm-text-muted)',
+                            border: `1px solid ${check.status === 'ACTIVE' ? 'var(--dm-green-border)' : 'var(--dm-border-strong)'}`,
                             whiteSpace: 'nowrap',
                           }}
                         >
@@ -1242,9 +1272,9 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
               'Không có dữ liệu đợt kiểm tra'
             ) : (
               <>
-                Hiển thị <strong style={{ color: '#0f172a' }}>{startIndex + 1}</strong> –{' '}
-                <strong style={{ color: '#0f172a' }}>{Math.min(startIndex + PAGE_SIZE, totalItems)}</strong> trên
-                tổng số <strong style={{ color: '#0284c7' }}>{totalItems}</strong> đợt kiểm tra an toàn
+                Hiển thị <strong style={{ color: 'var(--dm-text-strong)' }}>{startIndex + 1}</strong> –{' '}
+                <strong style={{ color: 'var(--dm-text-strong)' }}>{Math.min(startIndex + PAGE_SIZE, totalItems)}</strong> trên
+                tổng số <strong style={{ color: 'var(--dm-blue-text)' }}>{totalItems}</strong> đợt kiểm tra an toàn
               </>
             )}
           </div>
@@ -1290,7 +1320,7 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                   const hasGap = prev && p - prev > 1;
                   return (
                     <React.Fragment key={p}>
-                      {hasGap && <span style={{ padding: '0 4px', color: '#94a3b8' }}>...</span>}
+                      {hasGap && <span style={{ padding: '0 4px', color: 'var(--dm-text-muted)' }}>...</span>}
                       <button
                         type="button"
                         className={`sos-pagination-btn ${p === safeCurrentPage ? 'active' : ''}`}
@@ -1333,7 +1363,7 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
 
               {/* Ô nhảy tới trang */}
               <div className="sos-pagination-jump">
-                <span style={{ fontSize: '12px', color: '#64748b' }}>Nhảy tới:</span>
+                <span style={{ fontSize: '12px', color: 'var(--dm-text-muted)' }}>Nhảy tới:</span>
                 <input
                   type="number"
                   min={1}
@@ -1367,111 +1397,119 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
       </div>
 
       {/* 6. SLIDE-OVER DRAWER BÊN PHẢI: CHI TIẾT ĐỢT & BẢNG PHẢN HỒI CỦA NGƯỜI DÂN */}
-      {viewingCheck && (
-        <div className="sc-drawer-overlay" onClick={() => setViewingCheck(null)}>
-          <div className="sc-drawer-card" onClick={(e) => e.stopPropagation()}>
-            <div className="sc-drawer-header">
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#0f172a' }}>
-                    {viewingCheck.title}
-                  </h3>
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      padding: '2px 8px',
-                      borderRadius: '5px',
-                      fontSize: '11.5px',
-                      fontWeight: 600,
-                      background: viewingCheck.status === 'ACTIVE' ? '#f0fdf4' : '#f8fafc',
-                      color: viewingCheck.status === 'ACTIVE' ? '#15803d' : '#64748b',
-                      border: `1px solid ${viewingCheck.status === 'ACTIVE' ? '#bbf7d0' : '#cbd5e1'}`,
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: 6,
-                        height: 6,
-                        borderRadius: '50%',
-                        background: viewingCheck.status === 'ACTIVE' ? '#16a34a' : '#94a3b8',
-                      }}
-                    />
-                    {viewingCheck.status === 'ACTIVE' ? 'Đang mở' : 'Đã kết thúc'}
-                  </span>
-                </div>
+      <DetailSheet
+        open={Boolean(viewingCheck)}
+        onOpenChange={(open) => {
+          if (!open) setViewingCheck(null);
+        }}
+        size="2xl"
+        icon={<ShieldCheck className="size-4" />}
+        title={viewingCheck?.title || ''}
+        badges={
+          viewingCheck && (
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '2px 8px',
+                borderRadius: '5px',
+                fontSize: '11.5px',
+                fontWeight: 600,
+                background:
+                  viewingCheck.status === 'ACTIVE'
+                    ? 'var(--dm-green-bg)'
+                    : 'var(--dm-surface-subtle)',
+                color:
+                  viewingCheck.status === 'ACTIVE'
+                    ? 'var(--dm-green-text)'
+                    : 'var(--dm-text-muted)',
+                border: `1px solid ${viewingCheck.status === 'ACTIVE' ? 'var(--dm-green-border)' : 'var(--dm-border-strong)'}`,
+              }}
+            >
+              <span
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: '50%',
+                  background: viewingCheck.status === 'ACTIVE' ? '#16a34a' : '#94a3b8',
+                }}
+              />
+              {viewingCheck.status === 'ACTIVE' ? 'Đang mở' : 'Đã kết thúc'}
+            </span>
+          )
+        }
+        description={
+          viewingCheck && (
+            <>
+              Địa bàn: <strong>{viewingCheck.areaName || 'Toàn hệ thống'}</strong> • Người phát động:{' '}
+              <strong>{viewingCheck.createdBy?.fullName || 'Hệ thống'}</strong> (
+              {viewingCheck.creatorRole === 'ADMIN' ? 'Quản trị viên' : 'Cán bộ Xã'}) •{' '}
+              <strong>{formatDateTime(viewingCheck.createdAt)}</strong>
+            </>
+          )
+        }
+        headerActions={
+          viewingCheck && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <ExcelExportButton
+                onClick={handleExportResponsesCsv}
+                loading={exportingSingleCheckId === viewingCheck._id}
+                label="Xuất Excel"
+                title="Xuất riêng biểu mẫu đợt kiểm tra này (1 tab Excel kèm đầy đủ người phản hồi)"
+              />
 
-                <p style={{ margin: '6px 0 0 0', fontSize: '12.5px', color: '#475569', lineHeight: 1.4 }}>
-                  Địa bàn: <strong>{viewingCheck.areaName || 'Toàn hệ thống'}</strong> • Người phát động:{' '}
-                  <strong>{viewingCheck.createdBy?.fullName || 'Hệ thống'}</strong> (
-                  {viewingCheck.creatorRole === 'ADMIN' ? 'Quản trị viên' : 'Cán bộ Xã'}) • Thời gian:{' '}
-                  <strong>{formatDateTime(viewingCheck.createdAt)}</strong>
-                </p>
-
-                <p style={{ margin: '4px 0 0 0', fontSize: '12.5px', color: '#64748b' }}>
-                  Tổng phản hồi: <strong>{viewingCheck.stats?.totalResponses || 0}</strong> | An toàn:{' '}
-                  <strong style={{ color: '#16a34a' }}>{viewingCheck.stats?.safeCount || 0}</strong> | Cần cứu hộ:{' '}
-                  <strong style={{ color: '#dc2626' }}>{viewingCheck.stats?.needHelpCount || 0}</strong>
-                </p>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              {viewingCheck.status === 'ACTIVE' && (
                 <button
                   type="button"
-                  onClick={handleExportResponsesCsv}
-                  disabled={exportingSingleCheckId === viewingCheck._id}
-                  title="Xuất riêng biểu mẫu đợt kiểm tra này (1 tab Excel kèm đầy đủ người phản hồi)"
-                  style={{
-                    padding: '6px 12px',
-                    borderRadius: 8,
-                    border: '1px solid #bbf7d0',
-                    background: '#f0fdf4',
-                    color: '#15803d',
-                    fontWeight: 600,
-                    fontSize: 12.5,
-                    cursor: exportingSingleCheckId === viewingCheck._id ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    whiteSpace: 'nowrap',
-                    opacity: exportingSingleCheckId === viewingCheck._id ? 0.65 : 1,
-                  }}
+                  className="sos-btn-flat danger"
+                  onClick={() => handleCloseCheck(viewingCheck)}
+                  title="Đóng đợt kiểm tra an toàn"
                 >
-                  {exportingSingleCheckId === viewingCheck._id ? (
-                    <RefreshCw size={13} className="fa-spin" />
-                  ) : (
-                    <FileSpreadsheet size={13} />
-                  )}
-                  <span>
-                    {exportingSingleCheckId === viewingCheck._id ? 'Đang xuất Excel...' : 'Xuất Excel phản hồi'}
-                  </span>
+                  <Square size={13} />
+                  <span>Đóng đợt</span>
                 </button>
-
-                {viewingCheck.status === 'ACTIVE' && (
-                  <button
-                    type="button"
-                    className="sos-btn-flat danger"
-                    onClick={() => handleCloseCheck(viewingCheck)}
-                    title="Đóng đợt kiểm tra an toàn"
-                  >
-                    <Square size={13} />
-                    <span>Đóng đợt</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  className="sc-modal-close"
-                  onClick={() => setViewingCheck(null)}
-                  title="Đóng bảng chi tiết"
-                >
-                  <X size={18} />
-                </button>
-              </div>
+              )}
             </div>
-
-            <div className="sc-drawer-body">
+          )
+        }
+        headerExtra={
+          viewingCheck && (
+            <div className="flex flex-wrap items-center gap-3 px-5 py-2.5 text-xs text-muted-foreground">
+              <span>
+                Tổng phản hồi: <strong className="text-foreground">{viewingCheck.stats?.totalResponses || 0}</strong>
+              </span>
+              <span>•</span>
+              <span>
+                An toàn:{' '}
+                <strong style={{ color: 'var(--dm-green-text)' }}>
+                  {viewingCheck.stats?.safeCount || 0}
+                </strong>
+              </span>
+              <span>•</span>
+              <span>
+                Cần cứu hộ:{' '}
+                <strong style={{ color: 'var(--dm-red-text)' }}>
+                  {viewingCheck.stats?.needHelpCount || 0}
+                </strong>
+              </span>
+            </div>
+          )
+        }
+        footer={
+          <div className="flex w-full justify-end">
+            <button
+              type="button"
+              className="sos-btn-flat"
+              onClick={() => setViewingCheck(null)}
+            >
+              Đóng lại
+            </button>
+          </div>
+        }
+      >
+        {viewingCheck && (
+          <div className="sc-drawer-body">
               {/* Thanh lọc phản hồi */}
               <div
                 style={{
@@ -1546,7 +1584,7 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                         setResponsePage(1);
                         setResponseJumpInput('1');
                       }}
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: '#94a3b8' }}
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: 'var(--dm-text-muted)' }}
                     >
                       <X size={14} />
                     </button>
@@ -1573,16 +1611,15 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                     <tbody>
                       {loadingResponses ? (
                         <tr>
-                          <td colSpan={8} style={{ textAlign: 'center', padding: '40px 20px', color: '#64748b' }}>
-                            <RefreshCw size={24} className="fa-spin" style={{ margin: '0 auto 8px auto', color: '#0284c7' }} />
-                            <div>Đang tải phản hồi của người dân...</div>
+                          <td colSpan={8} style={{ textAlign: 'center', padding: '16px 20px' }}>
+                            <SyncLogoLoader size="sm" message="Đang tải phản hồi của người dân..." />
                           </td>
                         </tr>
                       ) : totalResponseItems === 0 ? (
                         <tr>
-                          <td colSpan={8} style={{ textAlign: 'center', padding: '40px 20px', color: '#64748b' }}>
+                          <td colSpan={8} style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--dm-text-muted)' }}>
                             <CheckCircle2 size={32} color="#16a34a" style={{ margin: '0 auto 8px auto' }} />
-                            <div style={{ fontWeight: 600, color: '#1e293b' }}>Chưa có phản hồi nào phù hợp</div>
+                            <div style={{ fontWeight: 600, color: 'var(--dm-text-body)' }}>Chưa có phản hồi nào phù hợp</div>
                             <div style={{ fontSize: '12px', marginTop: 4 }}>
                               Chưa có người dân nào xác nhận tình trạng theo bộ lọc hiện tại.
                             </div>
@@ -1590,26 +1627,19 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                         </tr>
                       ) : (
                         paginatedResponses.map((item, idx) => (
-                          <tr
-                            key={item._id}
-                            style={
-                              item.status === 'NEED_HELP'
-                                ? { backgroundColor: '#fff1f2' }
-                                : undefined
-                            }
-                          >
-                            <td style={{ textAlign: 'center', color: '#64748b', fontWeight: 600 }}>
+                          <tr key={item._id}>
+                            <td className="ch-tbl-meta" style={{ textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
                               {responseStartIndex + idx + 1}
                             </td>
 
                             <td>
-                              <div style={{ fontWeight: 700, color: '#0f172a' }}>
+                              <div className="ch-tbl-primary">
                                 {item.userFullName || item.userId?.fullName || 'Người dân'}
                               </div>
                             </td>
 
                             <td>
-                              <span style={{ fontFamily: 'monospace', fontWeight: 600, color: '#0f172a' }}>
+                              <span className="ch-tbl-phone">
                                 {item.userPhone || item.userId?.phone || '—'}
                               </span>
                             </td>
@@ -1624,9 +1654,9 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                                   borderRadius: '5px',
                                   fontSize: '11.5px',
                                   fontWeight: 600,
-                                  background: item.status === 'SAFE' ? '#f0fdf4' : '#fef2f2',
-                                  color: item.status === 'SAFE' ? '#15803d' : '#b91c1c',
-                                  border: `1px solid ${item.status === 'SAFE' ? '#bbf7d0' : '#fecaca'}`,
+                                  background: item.status === 'SAFE' ? 'var(--dm-green-bg)' : 'var(--dm-red-bg)',
+                                  color: item.status === 'SAFE' ? 'var(--dm-green-text)' : 'var(--dm-red-text)',
+                                  border: `1px solid ${item.status === 'SAFE' ? 'var(--dm-green-border)' : 'var(--dm-red-border)'}`,
                                 }}
                               >
                                 <span
@@ -1644,13 +1674,13 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                                 <div style={{ marginTop: 4 }}>
                                   <span
                                     style={{
-                                      fontSize: '10.5px',
-                                      backgroundColor: '#fee2e2',
-                                      color: '#dc2626',
+                                      fontSize: '11px',
+                                      backgroundColor: 'var(--dm-red-bg)',
+                                      color: 'var(--dm-red-text)',
                                       padding: '2px 6px',
                                       borderRadius: 4,
-                                      fontWeight: 700,
-                                      border: '1px solid #fecaca',
+                                      fontWeight: 600,
+                                      border: '1px solid var(--dm-red-border)',
                                     }}
                                   >
                                     ĐÃ TẠO SOS
@@ -1659,29 +1689,28 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                               )}
                             </td>
 
-                            <td style={{ textAlign: 'center', fontWeight: 600 }}>
+                            <td className="ch-tbl-body" style={{ textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
                               {item.peopleCount || 1} người
                             </td>
 
                             <td>
-                              <div style={{ fontSize: '12.5px', color: '#334155', wordBreak: 'break-word', lineHeight: 1.4 }}>
+                              <div className="ch-tbl-body" style={{ wordBreak: 'break-word' }}>
                                 {item.message || (item.status === 'SAFE' ? 'Đã an toàn' : 'Cần lực lượng hỗ trợ')}
                               </div>
                             </td>
 
                             <td>
                               {item.location?.coordinates ? (
-                                <div style={{ fontSize: '12px' }}>
+                                <div>
                                   <a
                                     href={`https://www.google.com/maps?q=${item.location.coordinates[1]},${item.location.coordinates[0]}`}
                                     target="_blank"
                                     rel="noreferrer"
+                                    className="ch-tbl-link"
                                     style={{
                                       display: 'inline-flex',
                                       alignItems: 'center',
                                       gap: 4,
-                                      color: '#0284c7',
-                                      fontWeight: 600,
                                       textDecoration: 'none',
                                     }}
                                     title="Mở Google Maps dẫn đường"
@@ -1694,17 +1723,17 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                                     <ExternalLink size={11} />
                                   </a>
                                   {item.address && (
-                                    <div style={{ color: '#475569', fontSize: '11.5px', marginTop: 2, lineHeight: 1.35 }}>
+                                    <div className="ch-tbl-meta" style={{ marginTop: 2 }}>
                                       {item.address}
                                     </div>
                                   )}
                                 </div>
                               ) : (
-                                <span style={{ color: '#94a3b8', fontSize: '12px' }}>Chưa có GPS</span>
+                                <span className="ch-tbl-meta">Chưa có GPS</span>
                               )}
                             </td>
 
-                            <td style={{ fontSize: '12px', color: '#64748b', whiteSpace: 'nowrap' }}>
+                            <td className="ch-tbl-meta" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                               {formatDateTime(item.respondedAt)}
                             </td>
                           </tr>
@@ -1760,7 +1789,7 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                           const hasGap = prev && p - prev > 1;
                           return (
                             <React.Fragment key={p}>
-                              {hasGap && <span style={{ padding: '0 4px', color: '#94a3b8' }}>...</span>}
+                              {hasGap && <span style={{ padding: '0 4px', color: 'var(--dm-text-muted)' }}>...</span>}
                               <button
                                 type="button"
                                 className={`sos-pagination-btn ${p === safeResponsePage ? 'active' : ''}`}
@@ -1802,20 +1831,9 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                   </div>
                 )}
               </div>
-            </div>
-
-            <div className="sc-drawer-footer">
-              <button
-                type="button"
-                className="sos-btn-flat"
-                onClick={() => setViewingCheck(null)}
-              >
-                Đóng lại
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </DetailSheet>
 
       {/* 7. MODAL TẠO ĐỢT KIỂM TRA AN TOÀN MỚI */}
       {isCreateOpen && (
@@ -1847,7 +1865,7 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                         className="sc-form-control"
                         disabled
                         value={`${authorityAreaName} (Địa bàn Phường/Xã phụ trách)`}
-                        style={{ backgroundColor: '#f1f5f9', cursor: 'not-allowed' }}
+                        style={{ backgroundColor: 'var(--dm-surface-muted)', cursor: 'not-allowed' }}
                       />
                       <p className="sc-form-hint">
                         ℹ️ Cán bộ địa phương phát thông báo an toàn cho người dân thuộc Phường/Xã phụ trách.
@@ -1855,13 +1873,17 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                     </div>
                   ) : (
                     <div>
-                      <div style={{ fontSize: '11.5px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>
+                      <div style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--dm-text-secondary)', marginBottom: '4px' }}>
                         Phường / Xã (Khu vực {daNangProvince?.name || 'Thành phố Đà Nẵng'})
                       </div>
-                      <SearchableSelect
+                      <DaNangAreaSelect
                         className="sc-form-control"
-                        ariaLabel="Chọn Phường / Xã kiểm tra an toàn"
-                        searchPlaceholder="Tìm nhanh Phường / Xã hoặc mã..."
+                        wards={daNangWards}
+                        allValue=""
+                        valueKey="_id"
+                        ariaLabel="Chọn địa bàn kiểm tra an toàn"
+                        highlightActive={false}
+                        triggerStyle={{ width: '100%' }}
                         value={getSelectedWardValue(createForm.areaId, daNangWardIds, canonicalAreaIdMap)}
                         onChange={(wardId) => {
                           const nextAreaId = wardId || daNangProvinceId || 'ALL';
@@ -1877,20 +1899,6 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                               : prev.title,
                           }));
                         }}
-                        triggerStyle={{ width: '100%' }}
-                        options={[
-                          {
-                            value: '',
-                            label: `Tất cả Phường/Xã tại Đà Nẵng (${daNangWards.length})`,
-                            keywords: 'tat ca toan thanh pho da nang',
-                          },
-                          ...daNangWards.map((ward) => ({
-                            value: ward._id,
-                            label: `${ward.name}${ward.code ? ` (${ward.code})` : ''}`,
-                            badgeText: ward.code || undefined,
-                            keywords: `${ward.name} ${ward.code || ''}`,
-                          })),
-                        ]}
                       />
                       <p className="sc-form-hint">
                         Khu vực áp dụng: <strong>{daNangProvince?.name || 'Thành phố Đà Nẵng'}</strong>
@@ -1995,8 +2003,8 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                     width: 36,
                     height: 36,
                     borderRadius: '50%',
-                    background: '#FEF2F2',
-                    color: '#DC2626',
+                    background: 'var(--dm-red-bg)',
+                    color: 'var(--dm-red-text)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -2007,7 +2015,7 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
                 </div>
                 <div>
                   <h3 style={{ margin: 0, fontSize: 16 }}>Xác nhận đóng đợt kiểm tra</h3>
-                  <div style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>
+                  <div style={{ fontSize: 12, color: 'var(--dm-text-muted)', marginTop: 2 }}>
                     Hành động này sẽ kết thúc đợt tiếp nhận phản hồi
                   </div>
                 </div>
@@ -2022,9 +2030,9 @@ export const SafetyCheckView: React.FC<SafetyCheckViewProps> = ({ user }) => {
               </button>
             </div>
 
-            <div className="sc-modal-body" style={{ fontSize: 14, color: '#334155', lineHeight: 1.6 }}>
+            <div className="sc-modal-body" style={{ fontSize: 14, color: 'var(--dm-text-secondary)', lineHeight: 1.6 }}>
               Bạn có chắc chắn muốn đóng đợt kiểm tra an toàn{' '}
-              <strong style={{ color: '#0F172A' }}>"{closingTarget.title}"</strong>?
+              <strong style={{ color: 'var(--dm-text-strong)' }}>"{closingTarget.title}"</strong>?
             </div>
 
             <div className="sc-modal-footer">

@@ -16,17 +16,28 @@ import {
   ExternalLink,
   CheckCircle2,
   Bell,
-  FileSpreadsheet,
 } from 'lucide-react';
+import {
+  ExcelExportButton,
+  TableBulkActionBar,
+  TableRowCheckbox,
+  TableSelectAllCheckbox,
+  runBulkOperation,
+  useTableSelection,
+} from '@/components/common/TableBulkKit';
+import { exportTableToExcel } from '@/utils/tableExcelExport';
 import { fetchWithAuth } from '@/api/client';
 import {
   fetchAdministrativeAreas,
   getDaNangAreaScope,
   getSelectedWardValue,
+  matchesSelectedWardFilter,
 } from '@/api/area.api';
 import type { User } from '@/types/auth';
 import { BloodEventMapPicker, parseGoogleMapsUrlOrCoords } from './BloodEventMapPicker';
-import { SearchableSelect } from '@/components/common/SearchableSelect';
+import { DaNangAreaSelect } from '@/components/common/DaNangAreaSelect';
+import { DetailSheet } from '@/components/common/DetailSheet';
+import { SyncLogoLoader } from '@/components/common/SyncLogoLoader';
 import {
   exportBloodDonationsExcel,
   exportSingleBloodDonationEventExcel,
@@ -217,6 +228,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
 
   // Thanh tìm kiếm thông minh & Gợi ý bộ lọc
   const [searchQuery, setSearchQuery] = useState('');
+  const [areaFilter, setAreaFilter] = useState<string>('ALL');
   const [showSuggestions, setShowSuggestions] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -523,6 +535,17 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
       // Chỉ hiển thị người đăng ký nhận thông báo về hiến máu
       if (r.registrationType !== 'PRE_REGISTRATION') return false;
 
+      if (isAdmin && areaFilter !== 'ALL') {
+        const matched = matchesSelectedWardFilter(
+          r.areaId,
+          [r.areaName, r.address, r.provinceName],
+          areaFilter,
+          daNangWards,
+          canonicalAreaIdMap
+        );
+        if (!matched) return false;
+      }
+
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
         const matchName = (r.fullName || r.userId?.fullName || '').toLowerCase().includes(q);
@@ -540,10 +563,20 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
       }
       return true;
     });
-  }, [registrations, searchQuery]);
+  }, [registrations, searchQuery, isAdmin, areaFilter, daNangWards, canonicalAreaIdMap]);
 
   const filteredEvents = useMemo(() => {
     return events.filter((ev) => {
+      if (isAdmin && areaFilter !== 'ALL') {
+        const matched = matchesSelectedWardFilter(
+          ev.areaId,
+          [ev.areaName, ev.address, ev.locationName, ev.title],
+          areaFilter,
+          daNangWards,
+          canonicalAreaIdMap
+        );
+        if (!matched) return false;
+      }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
         const matchTitle = (ev.title || '').toLowerCase().includes(q);
@@ -555,7 +588,117 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
       }
       return true;
     });
-  }, [events, searchQuery]);
+  }, [events, searchQuery, isAdmin, areaFilter, daNangWards, canonicalAreaIdMap]);
+
+  const regSelection = useTableSelection(filteredRegistrations.map((r) => r._id));
+  const eventSelection = useTableSelection(filteredEvents.map((ev) => ev._id));
+
+  const handleExportRegistrationsExcel = (onlySelected = false) => {
+    const targetList = onlySelected
+      ? filteredRegistrations.filter((r) => regSelection.selectedIds.has(r._id))
+      : filteredRegistrations;
+    if (targetList.length === 0) {
+      showToast('error', 'Chưa có người đăng ký hiến máu nào để xuất Excel.');
+      return;
+    }
+    exportTableToExcel({
+      title: 'DANH SÁCH NGƯỜI ĐĂNG KÝ NHẬN THÔNG BÁO HIẾN MÁU',
+      subtitle: onlySelected
+        ? `Xuất ${targetList.length} đăng ký đã chọn`
+        : `Tổng hợp ${targetList.length} người đăng ký hiến máu`,
+      sheetName: 'DK hien mau',
+      fileNamePrefix: 'Danh_sach_DK_hien_mau',
+      columns: [
+        { header: 'STT', width: 6, align: 'center' },
+        { header: 'Họ và tên', width: 26 },
+        { header: 'Số điện thoại', width: 15, align: 'center' },
+        { header: 'Nhóm máu', width: 12, align: 'center' },
+        { header: 'Khu vực', width: 24 },
+        { header: 'Trạng thái', width: 22, align: 'center' },
+        { header: 'Thời gian đăng ký', width: 20, align: 'center' },
+      ],
+      rows: targetList.map((r, idx) => [
+        idx + 1,
+        r.fullName || r.userId?.fullName || '—',
+        r.phone || r.userId?.phone || '—',
+        r.bloodType === 'UNKNOWN' ? 'Chưa rõ' : r.bloodType || 'Chưa rõ',
+        r.provinceName || r.areaName || '—',
+        getStatusLabelText(r.status),
+        formatDateTime(r.respondedAt || r.createdAt),
+      ]),
+    });
+    showToast('success', `Đã xuất Excel ${targetList.length} người đăng ký hiến máu.`);
+  };
+
+  const handleBulkCancelRegistrations = async () => {
+    const ids = Array.from(regSelection.selectedIds);
+    const { succeeded, failed } = await runBulkOperation(ids, (id) =>
+      fetchWithAuth<any>(`/blood-donations/registrations/${id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'CANCELLED' }),
+      })
+    );
+    if (succeeded.length > 0) {
+      showToast('success', `Đã đóng / hủy ${succeeded.length} đăng ký hiến máu.`);
+    }
+    if (failed.length > 0) {
+      showToast('error', `Không thể cập nhật ${failed.length} đăng ký.`);
+    }
+    regSelection.clearSelection();
+    await fetchAllData(true);
+  };
+
+  const handleBulkCloseEvents = async () => {
+    const ids = Array.from(eventSelection.selectedIds);
+    const activeIds = ids.filter((id) => {
+      const ev = events.find((e) => e._id === id);
+      return ev && ev.status === 'ACTIVE';
+    });
+    if (activeIds.length === 0) {
+      showToast('success', 'Các đợt hiến máu đã chọn đều đã đóng.');
+      eventSelection.clearSelection();
+      return;
+    }
+    const { succeeded, failed } = await runBulkOperation(activeIds, (id) =>
+      fetchWithAuth<any>(`/blood-donations/events/${id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'CLOSED' }),
+      })
+    );
+    if (succeeded.length > 0) {
+      showToast('success', `Đã đóng ${succeeded.length} đợt hiến máu.`);
+      if (selectedEventDetail && succeeded.includes(selectedEventDetail._id)) {
+        setSelectedEventDetail({ ...selectedEventDetail, status: 'CLOSED' });
+      }
+    }
+    if (failed.length > 0) {
+      showToast('error', `Không thể đóng ${failed.length} đợt hiến máu.`);
+    }
+    eventSelection.clearSelection();
+    await fetchAllData(true);
+    window.dispatchEvent(new CustomEvent('sos_data_updated'));
+  };
+
+  const handleBulkDeleteEvents = async () => {
+    const ids = Array.from(eventSelection.selectedIds);
+    const { succeeded, failed } = await runBulkOperation(ids, (id) =>
+      fetchWithAuth<any>(`/blood-donations/events/${id}`, {
+        method: 'DELETE',
+      })
+    );
+    if (succeeded.length > 0) {
+      if (selectedEventDetail && succeeded.includes(selectedEventDetail._id)) {
+        setSelectedEventDetail(null);
+      }
+      showToast('success', `Đã xóa ${succeeded.length} đợt hiến máu.`);
+    }
+    if (failed.length > 0) {
+      showToast('error', `Không thể xóa ${failed.length} đợt hiến máu.`);
+    }
+    eventSelection.clearSelection();
+    await fetchAllData(true);
+    window.dispatchEvent(new CustomEvent('sos_data_updated'));
+  };
 
   const toggleBloodNeed = (bt: string) => {
     if (bt === 'ALL') {
@@ -780,8 +923,8 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
         return (
           <span
             style={{
-              background: '#fef3c7',
-              color: '#b45309',
+              background: 'var(--dm-amber-bg)',
+              color: 'var(--dm-amber-text)',
               padding: '3px 10px',
               borderRadius: 999,
               fontSize: 12,
@@ -795,8 +938,8 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
         return (
           <span
             style={{
-              background: '#dcfce7',
-              color: '#15803d',
+              background: 'var(--dm-green-bg)',
+              color: 'var(--dm-green-text)',
               padding: '3px 10px',
               borderRadius: 999,
               fontSize: 12,
@@ -811,7 +954,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
           <span
             style={{
               background: 'transparent',
-              color: '#16a34a',
+              color: 'var(--dm-green-text)',
               fontSize: 12,
               fontWeight: 700,
             }}
@@ -823,8 +966,8 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
         return (
           <span
             style={{
-              background: '#f1f5f9',
-              color: '#64748b',
+              background: 'var(--dm-surface-muted)',
+              color: 'var(--dm-text-muted)',
               padding: '3px 10px',
               borderRadius: 999,
               fontSize: 12,
@@ -868,8 +1011,12 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
   const [exportingExcel, setExportingExcel] = useState(false);
 
   // Xuất Excel có biểu mẫu, mỗi đợt hiến máu là 1 tab riêng
-  const handleExportEventsExcel = async () => {
-    const targetEvents = activeTab === 'EVENTS' && filteredEvents.length > 0 ? filteredEvents : events;
+  const handleExportEventsExcel = async (onlySelected = false) => {
+    const targetEvents = onlySelected
+      ? filteredEvents.filter((ev) => eventSelection.selectedIds.has(ev._id))
+      : activeTab === 'EVENTS' && filteredEvents.length > 0
+        ? filteredEvents
+        : events;
     if (targetEvents.length === 0) {
       showToast('error', 'Chưa có đợt hiến máu nào để xuất file Excel.');
       return;
@@ -917,16 +1064,16 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
   };
 
   return (
-    <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div className="sos-views-container" style={{ gap: 14 }}>
       {/* Toast */}
       {toastMsg && (
         <div
           style={{
             padding: '10px 14px',
             borderRadius: 8,
-            background: toastMsg.type === 'success' ? '#f0fdf4' : '#fef2f2',
-            border: `1px solid ${toastMsg.type === 'success' ? '#86efac' : '#fecaca'}`,
-            color: toastMsg.type === 'success' ? '#166534' : '#991b1b',
+            background: toastMsg.type === 'success' ? 'var(--dm-green-bg)' : 'var(--dm-red-bg)',
+            border: `1px solid ${toastMsg.type === 'success' ? 'var(--dm-green-border)' : 'var(--dm-red-border)'}`,
+            color: toastMsg.type === 'success' ? 'var(--dm-green-text)' : 'var(--dm-red-text)',
             fontWeight: 600,
             fontSize: 13,
             display: 'flex',
@@ -945,11 +1092,11 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
         </div>
       )}
 
-      {/* Thanh công cụ 1 hàng duy nhất & Nút đồng bộ màu #2563eb */}
+      {/* Thanh công cụ 1 hàng duy nhất đồng bộ màu Chronicle Primary */}
       <div
         style={{
-          background: '#ffffff',
-          border: '1px solid #e2e8f0',
+          background: 'var(--dm-surface)',
+          border: '1px solid var(--dm-border)',
           borderRadius: 10,
           padding: '10px 14px',
           display: 'flex',
@@ -972,8 +1119,8 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
               cursor: 'pointer',
               fontWeight: 600,
               fontSize: 13,
-              background: activeTab === 'REGISTRATIONS' ? '#2563eb' : '#f1f5f9',
-              color: activeTab === 'REGISTRATIONS' ? '#ffffff' : '#475569',
+              background: activeTab === 'REGISTRATIONS' ? 'var(--primary)' : 'var(--dm-surface-muted)',
+              color: activeTab === 'REGISTRATIONS' ? 'var(--primary-foreground)' : 'var(--dm-text-secondary)',
               whiteSpace: 'nowrap',
             }}
           >
@@ -990,8 +1137,8 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
               cursor: 'pointer',
               fontWeight: 600,
               fontSize: 13,
-              background: activeTab === 'EVENTS' ? '#2563eb' : '#f1f5f9',
-              color: activeTab === 'EVENTS' ? '#ffffff' : '#475569',
+              background: activeTab === 'EVENTS' ? 'var(--primary)' : 'var(--dm-surface-muted)',
+              color: activeTab === 'EVENTS' ? 'var(--primary-foreground)' : 'var(--dm-text-secondary)',
               whiteSpace: 'nowrap',
             }}
           >
@@ -1014,14 +1161,14 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
               display: 'flex',
               alignItems: 'center',
               gap: 6,
-              background: '#f8fafc',
-              border: showSuggestions ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+              background: 'var(--dm-surface-subtle)',
+              border: showSuggestions ? '1.5px solid var(--primary)' : '1px solid var(--dm-border-strong)',
               borderRadius: 8,
               padding: '6px 10px',
               transition: 'border 0.15s ease',
             }}
           >
-            <Search size={14} color={showSuggestions ? '#2563eb' : '#94a3b8'} style={{ flexShrink: 0 }} />
+            <Search size={14} style={{ color: showSuggestions ? 'var(--primary)' : 'var(--muted-foreground)', flexShrink: 0 }} />
             <input
               type="text"
               value={searchQuery}
@@ -1034,7 +1181,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                 background: 'transparent',
                 width: '100%',
                 fontSize: 13,
-                color: '#0f172a',
+                color: 'var(--dm-text-strong)',
               }}
             />
             {searchQuery && (
@@ -1047,7 +1194,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                   cursor: 'pointer',
                   padding: 0,
                   display: 'flex',
-                  color: '#94a3b8',
+                  color: 'var(--dm-text-muted)',
                 }}
               >
                 <X size={14} />
@@ -1063,10 +1210,10 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                 top: 'calc(100% + 6px)',
                 left: 0,
                 right: 0,
-                background: '#ffffff',
+                background: 'var(--dm-surface)',
                 borderRadius: 10,
                 boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
-                border: '1px solid #e2e8f0',
+                border: '1px solid var(--dm-border)',
                 padding: '12px 14px',
                 zIndex: 100,
                 maxHeight: 330,
@@ -1074,13 +1221,13 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <span style={{ fontSize: 11.5, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--dm-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                   Gợi ý lọc nhanh
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowSuggestions(false)}
-                  style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#94a3b8', fontSize: 11 }}
+                  style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--dm-text-muted)', fontSize: 11 }}
                 >
                   Đóng
                 </button>
@@ -1088,7 +1235,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
 
               {/* Nhóm máu */}
               <div style={{ marginBottom: 10 }}>
-                <div style={{ fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 5 }}>
+                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--dm-text-secondary)', marginBottom: 5 }}>
                   🩸 Nhóm máu:
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
@@ -1103,9 +1250,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                       style={{
                         padding: '3px 8px',
                         borderRadius: 6,
-                        border: '1px solid #fed7aa',
-                        background: searchQuery.toUpperCase() === bt ? '#ea580c' : '#fff7ed',
-                        color: searchQuery.toUpperCase() === bt ? '#ffffff' : '#c2410c',
+                        border: '1px solid var(--dm-orange-border)',
+                        background: searchQuery.toUpperCase() === bt ? '#ea580c' : 'var(--dm-orange-bg)',
+                        color: searchQuery.toUpperCase() === bt ? '#ffffff' : 'var(--dm-orange-text)',
                         fontSize: 11.5,
                         fontWeight: 600,
                         cursor: 'pointer',
@@ -1120,7 +1267,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
               {/* Trạng thái (ở tab ĐK nhận thông báo) */}
               {activeTab === 'REGISTRATIONS' && (
                 <div style={{ marginBottom: 10 }}>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 5 }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--dm-text-secondary)', marginBottom: 5 }}>
                     📋 Trạng thái:
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
@@ -1139,9 +1286,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                         style={{
                           padding: '3px 8px',
                           borderRadius: 6,
-                          border: '1px solid #cbd5e1',
-                          background: searchQuery === st.val ? '#2563eb' : '#f8fafc',
-                          color: searchQuery === st.val ? '#ffffff' : '#334155',
+                          border: '1px solid var(--dm-border-strong)',
+                          background: searchQuery === st.val ? 'var(--primary)' : 'var(--dm-surface-subtle)',
+                          color: searchQuery === st.val ? 'var(--primary-foreground)' : 'var(--dm-text-secondary)',
                           fontSize: 11.5,
                           fontWeight: 500,
                           cursor: 'pointer',
@@ -1157,8 +1304,8 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
               {/* Khu vực phổ biến (Đà Nẵng) */}
               {daNangWards.length > 0 && (
                 <div>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 5 }}>
-                    📍 Phường / Xã (Đà Nẵng):
+                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--dm-text-secondary)', marginBottom: 5 }}>
+                    Phường / Xã (Đà Nẵng):
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, maxHeight: 90, overflowY: 'auto' }}>
                     {daNangWards.map((w) => (
@@ -1172,9 +1319,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                         style={{
                           padding: '3px 8px',
                           borderRadius: 6,
-                          border: '1px solid #e2e8f0',
-                          background: searchQuery === w.name ? '#2563eb' : '#f1f5f9',
-                          color: searchQuery === w.name ? '#ffffff' : '#475569',
+                          border: '1px solid var(--dm-border)',
+                          background: searchQuery === w.name ? 'var(--primary)' : 'var(--dm-surface-muted)',
+                          color: searchQuery === w.name ? 'var(--primary-foreground)' : 'var(--dm-text-secondary)',
                           fontSize: 11.5,
                           cursor: 'pointer',
                         }}
@@ -1189,32 +1336,38 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
           )}
         </div>
 
+        {/* Bộ lọc địa bàn Đà Nẵng (chỉ Admin) */}
+        {isAdmin && daNangWards.length > 0 && (
+          <div style={{ flexShrink: 0 }}>
+            <DaNangAreaSelect
+              wards={daNangWards}
+              valueKey="name"
+              value={areaFilter}
+              onChange={setAreaFilter}
+            />
+          </div>
+        )}
+
         {/* Nhóm nút hành động bên phải */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, whiteSpace: 'nowrap' }}>
-          <button
-            type="button"
-            onClick={handleExportEventsExcel}
-            disabled={exportingExcel}
-            style={{
-              padding: '7px 12px',
-              borderRadius: 8,
-              border: '1px solid #bbf7d0',
-              background: '#f0fdf4',
-              color: '#15803d',
-              fontWeight: 600,
-              fontSize: 13,
-              cursor: exportingExcel ? 'not-allowed' : 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              whiteSpace: 'nowrap',
-              opacity: exportingExcel ? 0.7 : 1,
-            }}
-            title="Xuất file Excel có biểu mẫu, mỗi đợt hiến máu là một tab riêng"
-          >
-            <FileSpreadsheet size={14} />
-            <span>{exportingExcel ? 'Đang xuất Excel...' : 'Xuất Excel'}</span>
-          </button>
+          <ExcelExportButton
+            onClick={() =>
+              activeTab === 'REGISTRATIONS'
+                ? handleExportRegistrationsExcel(false)
+                : handleExportEventsExcel(false)
+            }
+            loading={exportingExcel}
+            disabled={
+              activeTab === 'REGISTRATIONS'
+                ? filteredRegistrations.length === 0
+                : events.length === 0
+            }
+            title={
+              activeTab === 'REGISTRATIONS'
+                ? 'Xuất danh sách đăng ký hiến máu ra Excel (.xlsx)'
+                : 'Xuất file Excel có biểu mẫu, mỗi đợt hiến máu là một tab riêng'
+            }
+          />
 
           <button
             type="button"
@@ -1223,9 +1376,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
             style={{
               padding: '7px 12px',
               borderRadius: 8,
-              border: '1px solid #cbd5e1',
-              background: '#ffffff',
-              color: '#334155',
+              border: '1px solid var(--dm-border-strong)',
+              background: 'var(--dm-surface)',
+              color: 'var(--dm-text-secondary)',
               fontWeight: 600,
               fontSize: 13,
               cursor: 'pointer',
@@ -1241,16 +1394,11 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
 
           <button
             type="button"
+            className="sos-btn sos-btn--primary sos-btn--sm"
             onClick={() => setIsCreateOpen(true)}
             style={{
               padding: '7px 14px',
-              borderRadius: 8,
-              border: '1px solid #2563eb',
-              background: '#2563eb',
-              color: '#ffffff',
-              fontWeight: 600,
               fontSize: 13,
-              cursor: 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
               gap: 6,
@@ -1267,20 +1415,41 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
       {loading ? (
         <div
           style={{
-            background: '#ffffff',
-            borderRadius: 10,
-            padding: 40,
+            background: 'var(--card)',
+            border: '1px solid var(--border)',
+            borderRadius: 'calc(var(--radius) * 1.3)',
+            boxShadow: 'var(--surface-shadow)',
+            padding: '28px 16px',
             textAlign: 'center',
-            color: '#64748b',
           }}
         >
-          Đang tải...
+          <SyncLogoLoader size="md" message="Đang tải dữ liệu hiến máu..." />
         </div>
       ) : activeTab === 'REGISTRATIONS' ? (
         <div className="sos-clean-table-container">
+          <TableBulkActionBar
+            selectedCount={regSelection.selectedCount}
+            totalFilteredCount={filteredRegistrations.length}
+            unitLabel="đăng ký"
+            onSelectAllFiltered={regSelection.selectAllFiltered}
+            onClearSelection={regSelection.clearSelection}
+            onExportSelected={() => handleExportRegistrationsExcel(true)}
+            onCloseSelected={handleBulkCancelRegistrations}
+            closeLabel="Đóng / Hủy ĐK"
+            closeConfirmTitle={`Đóng ${regSelection.selectedCount} đăng ký hiến máu?`}
+            closeConfirmDesc="Các bản ghi đăng ký đã chọn sẽ chuyển sang trạng thái Đã hủy."
+          />
           <table className="sos-clean-table">
             <thead>
               <tr>
+                <th className="sos-checkbox-col">
+                  <TableSelectAllCheckbox
+                    checked={regSelection.allVisibleSelected}
+                    indeterminate={regSelection.someVisibleSelected}
+                    disabled={filteredRegistrations.length === 0}
+                    onChange={regSelection.toggleSelectVisible}
+                  />
+                </th>
                 <th>Người đăng ký</th>
                 <th>Số điện thoại</th>
                 <th style={{ textAlign: 'center' }}>Nhóm máu</th>
@@ -1292,7 +1461,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
             <tbody>
               {filteredRegistrations.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ padding: 36, textAlign: 'center', color: '#64748b' }}>
+                  <td colSpan={7} style={{ padding: 36, textAlign: 'center', color: 'var(--dm-text-muted)' }}>
                     Chưa có đăng ký hiến máu nào.
                   </td>
                 </tr>
@@ -1310,6 +1479,13 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                       style={{ cursor: 'pointer' }}
                       title="Nhấn để xem chi tiết đăng ký hiến máu"
                     >
+                      <td className="sos-checkbox-col" onClick={(e) => e.stopPropagation()}>
+                        <TableRowCheckbox
+                          checked={regSelection.isSelected(reg._id)}
+                          onChange={() => regSelection.toggleRow(reg._id)}
+                          ariaLabel={`Chọn đăng ký ${reg.fullName}`}
+                        />
+                      </td>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                           {avatarUrl ? (
@@ -1321,7 +1497,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                                 height: 32,
                                 borderRadius: '50%',
                                 objectFit: 'cover',
-                                border: '1px solid #e2e8f0',
+                                border: '1px solid var(--dm-border)',
                               }}
                             />
                           ) : (
@@ -1330,8 +1506,8 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                                 width: 32,
                                 height: 32,
                                 borderRadius: '50%',
-                                background: '#dbeafe',
-                                color: '#1d4ed8',
+                                background: 'var(--dm-blue-bg)',
+                                color: 'var(--dm-blue-text)',
                                 fontWeight: 700,
                                 fontSize: 13,
                                 display: 'flex',
@@ -1342,40 +1518,39 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                               {getInitials(reg.fullName)}
                             </div>
                           )}
-                          <span
-                            style={{
-                              fontWeight: 700,
-                              color: '#2563eb',
-                            }}
-                          >
+                          <span className="ch-tbl-primary">
                             {reg.fullName}
                           </span>
                         </div>
                       </td>
 
-                      <td style={{ color: '#334155', fontWeight: 500 }}>{reg.phone}</td>
+                      <td>
+                        <span className="ch-tbl-phone">{reg.phone}</span>
+                      </td>
 
                       <td style={{ textAlign: 'center' }}>
                         <span
                           style={{
-                            background: '#fee2e2',
-                            color: '#dc2626',
-                            fontWeight: 700,
+                            background: 'var(--dm-red-bg)',
+                            color: 'var(--dm-red-text)',
+                            fontWeight: 600,
                             padding: '2px 9px',
                             borderRadius: 6,
-                            fontSize: 12,
+                            fontSize: 11.5,
                           }}
                         >
                           {reg.bloodType === 'UNKNOWN' ? 'Chưa rõ' : reg.bloodType}
                         </span>
                       </td>
 
-                      <td style={{ color: '#334155' }}>
-                        {reg.provinceName || reg.areaName || '—'}
+                      <td>
+                        <span className="ch-tbl-body">{reg.provinceName || reg.areaName || '—'}</span>
                       </td>
 
-                      <td style={{ fontSize: 12.5, color: '#64748b' }}>
-                        {formatDateTime(reg.respondedAt || reg.createdAt)}
+                      <td>
+                        <span className="ch-tbl-meta" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                          {formatDateTime(reg.respondedAt || reg.createdAt)}
+                        </span>
                       </td>
 
                       <td style={{ textAlign: 'center' }}>
@@ -1391,9 +1566,31 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
       ) : (
         /* ================= BẢNG ĐỢT HIẾN MÁU GỌN GÀNG ================= */
         <div className="sos-clean-table-container">
+          <TableBulkActionBar
+            selectedCount={eventSelection.selectedCount}
+            totalFilteredCount={filteredEvents.length}
+            unitLabel="đợt hiến máu"
+            onSelectAllFiltered={eventSelection.selectAllFiltered}
+            onClearSelection={eventSelection.clearSelection}
+            onExportSelected={() => handleExportEventsExcel(true)}
+            onCloseSelected={handleBulkCloseEvents}
+            closeLabel="Đóng đợt đã chọn"
+            closeConfirmTitle={`Đóng ${eventSelection.selectedCount} đợt hiến máu?`}
+            closeConfirmDesc="Các đợt hiến máu đang mở sẽ chuyển sang trạng thái Đã đóng và ngừng nhận đăng ký mới."
+            onDeleteSelected={handleBulkDeleteEvents}
+            deleteLabel="Xóa đã chọn"
+          />
           <table className="sos-clean-table">
             <thead>
               <tr>
+                <th className="sos-checkbox-col">
+                  <TableSelectAllCheckbox
+                    checked={eventSelection.allVisibleSelected}
+                    indeterminate={eventSelection.someVisibleSelected}
+                    disabled={filteredEvents.length === 0}
+                    onChange={eventSelection.toggleSelectVisible}
+                  />
+                </th>
                 <th>Tên đợt hiến máu</th>
                 <th>Địa điểm</th>
                 <th>Thời gian</th>
@@ -1404,7 +1601,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
             <tbody>
               {filteredEvents.length === 0 ? (
                 <tr>
-                  <td colSpan={5} style={{ padding: 36, textAlign: 'center', color: '#64748b' }}>
+                  <td colSpan={6} style={{ padding: 36, textAlign: 'center', color: 'var(--muted-foreground)' }}>
                     Chưa có đợt hiến máu nào.
                   </td>
                 </tr>
@@ -1417,26 +1614,37 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                     style={{ cursor: 'pointer' }}
                     title="Nhấn để xem chi tiết đợt hiến máu"
                   >
-                    <td style={{ fontWeight: 700, color: '#2563eb' }}>
-                      {ev.title}
+                    <td className="sos-checkbox-col" onClick={(e) => e.stopPropagation()}>
+                      <TableRowCheckbox
+                        checked={eventSelection.isSelected(ev._id)}
+                        onChange={() => eventSelection.toggleRow(ev._id)}
+                        ariaLabel={`Chọn đợt ${ev.title}`}
+                      />
                     </td>
-                    <td style={{ color: '#334155' }}>
-                      {ev.locationName} ({ev.areaName || 'Toàn hệ thống'})
+                    <td>
+                      <span className="ch-tbl-primary">{ev.title}</span>
                     </td>
-                    <td style={{ color: '#475569', fontSize: 12.5 }}>
-                      {formatDate(ev.eventDate)} ({ev.startTime} - {ev.endTime})
+                    <td>
+                      <span className="ch-tbl-body">{ev.locationName} ({ev.areaName || 'Toàn hệ thống'})</span>
                     </td>
-                    <td style={{ textAlign: 'center', fontWeight: 700, color: '#16a34a' }}>
-                      {ev.stats?.confirmedCount || 0} / {ev.targetDonors}
+                    <td>
+                      <span className="ch-tbl-meta" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {formatDate(ev.eventDate)} ({ev.startTime} - {ev.endTime})
+                      </span>
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      <span className="ch-tbl-mono" style={{ color: 'var(--dm-green-text)' }}>
+                        {ev.stats?.confirmedCount || 0} / {ev.targetDonors}
+                      </span>
                     </td>
                     <td style={{ textAlign: 'center' }}>
                       <span
                         style={{
-                          background: ev.status === 'ACTIVE' ? '#dcfce7' : '#f1f5f9',
-                          color: ev.status === 'ACTIVE' ? '#15803d' : '#64748b',
+                          background: ev.status === 'ACTIVE' ? 'var(--dm-green-bg)' : 'var(--dm-surface-muted)',
+                          color: ev.status === 'ACTIVE' ? 'var(--dm-green-text)' : 'var(--muted-foreground)',
                           padding: '3px 9px',
                           borderRadius: 999,
-                          fontSize: 12,
+                          fontSize: 11.5,
                           fontWeight: 600,
                         }}
                       >
@@ -1451,357 +1659,40 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
         </div>
       )}
 
-      {/* ================= SLIDE-OVER DRAWER BÊN PHẢI: CHI TIẾT NGƯỜI ĐĂNG KÝ (ĐÈ LÊN FORM NẾU ĐANG XEM ĐỢT HIẾN) ================= */}
-      {selectedRegistration && (
-        <>
-          <div
-            onClick={() => setSelectedRegistration(null)}
-            style={{
-              position: 'fixed',
-              inset: 0,
-              background: 'rgba(15, 23, 42, 0.45)',
-              zIndex: selectedEventDetail ? 10010 : 9998,
-              backdropFilter: selectedEventDetail ? 'blur(2px)' : undefined,
-            }}
-          />
-          <div
-            style={{
-              position: 'fixed',
-              top: 0,
-              right: 0,
-              bottom: 0,
-              width: 440,
-              maxWidth: '94vw',
-              background: '#ffffff',
-              zIndex: selectedEventDetail ? 10020 : 9999,
-              boxShadow: '-8px 0 35px rgba(15, 23, 42, 0.25)',
-              display: 'flex',
-              flexDirection: 'column',
-              animation: 'slideInRight 0.2s ease-out',
-            }}
-          >
-            {/* Header Drawer */}
-            <div
-              style={{
-                padding: '16px 20px',
-                borderBottom: '1px solid #e2e8f0',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                background: selectedEventDetail ? '#f8fafc' : '#ffffff',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <UserIcon size={18} color="#2563eb" />
-                <div>
-                  <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: '#0f172a' }}>
-                    {selectedEventDetail ? 'Hồ sơ người tham gia đợt hiến' : 'Chi tiết đăng ký hiến máu'}
-                  </h3>
-                  {selectedEventDetail && (
-                    <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
-                      Thuộc đợt: <strong style={{ color: '#2563eb' }}>{selectedEventDetail.title}</strong>
-                    </div>
-                  )}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedRegistration(null)}
-                title={selectedEventDetail ? 'Đóng hồ sơ (giữ nguyên đợt hiến)' : 'Đóng'}
-                style={{
-                  background: '#f1f5f9',
-                  border: 'none',
-                  borderRadius: 8,
-                  width: 32,
-                  height: 32,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* Body Drawer */}
-            <div style={{ padding: 20, overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 16 }}>
-              {/* Khối User + Ảnh đại diện */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 14,
-                  padding: 14,
-                  background: '#f8fafc',
-                  borderRadius: 12,
-                  border: '1px solid #e2e8f0',
-                }}
-              >
-                {selectedRegistration.userId?.avatarUrl ? (
-                  <img
-                    src={selectedRegistration.userId.avatarUrl}
-                    alt={selectedRegistration.fullName}
-                    style={{
-                      width: 58,
-                      height: 58,
-                      borderRadius: '50%',
-                      objectFit: 'cover',
-                      border: '2px solid #bfdbfe',
-                    }}
-                  />
-                ) : (
-                  <div
-                    style={{
-                      width: 58,
-                      height: 58,
-                      borderRadius: '50%',
-                      background: '#dbeafe',
-                      color: '#1d4ed8',
-                      fontWeight: 800,
-                      fontSize: 22,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    {getInitials(selectedRegistration.fullName)}
-                  </div>
-                )}
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
-                    {selectedRegistration.fullName}
-                  </div>
-                  <div style={{ fontSize: 12.5, color: '#475569', marginTop: 3, display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <Phone size={13} color="#64748b" />
-                    <a
-                      href={`tel:${selectedRegistration.phone}`}
-                      style={{ color: '#2563eb', textDecoration: 'none', fontWeight: 600 }}
-                    >
-                      {selectedRegistration.phone}
-                    </a>
-                  </div>
-                  {selectedRegistration.userId?.email && (
-                    <div style={{ fontSize: 12, color: '#64748b', marginTop: 2, display: 'flex', alignItems: 'center', gap: 5 }}>
-                      <Mail size={12} color="#64748b" />
-                      <span>{selectedRegistration.userId.email}</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Thông tin hiến máu */}
-              <div
-                style={{
-                  border: '1px solid #e2e8f0',
-                  borderRadius: 12,
-                  padding: 14,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 11,
-                }}
-              >
-                <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Activity size={15} color="#dc2626" />
-                  <span>Thông tin hiến máu</span>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <div style={{ background: '#f8fafc', padding: 10, borderRadius: 8 }}>
-                    <div style={{ fontSize: 11.5, color: '#64748b' }}>Nhóm máu</div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 3 }}>
-                      <div style={{ fontSize: 15, fontWeight: 800, color: '#dc2626' }}>
-                        {selectedRegistration.bloodType === 'UNKNOWN'
-                          ? 'Chưa rõ'
-                          : selectedRegistration.bloodType}
-                      </div>
-                      <select
-                        value={selectedRegistration.bloodType || 'UNKNOWN'}
-                        onChange={(e) => {
-                          const nextBt = e.target.value;
-                          if (nextBt && nextBt !== selectedRegistration.bloodType) {
-                            handleUpdateRegistrationStatus(
-                              selectedRegistration._id,
-                              selectedRegistration.status,
-                              nextBt
-                            );
-                          }
-                        }}
-                        style={{
-                          padding: '3px 6px',
-                          borderRadius: 6,
-                          border: '1px solid #cbd5e1',
-                          fontSize: 12,
-                          fontWeight: 600,
-                          color: '#0f172a',
-                          background: '#ffffff',
-                          cursor: 'pointer',
-                        }}
-                        title="Cập nhật nhóm máu thực tế"
-                      >
-                        <option value="UNKNOWN">Chưa rõ</option>
-                        {BLOOD_TYPES.map((bt) => (
-                          <option key={bt} value={bt}>
-                            {bt}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div style={{ background: '#f8fafc', padding: 10, borderRadius: 8 }}>
-                    <div style={{ fontSize: 11.5, color: '#64748b' }}>Cân nặng</div>
-                    <div style={{ fontSize: 15, fontWeight: 700, color: '#0f172a', marginTop: 2 }}>
-                      {selectedRegistration.weightKg ? `${selectedRegistration.weightKg} kg` : '—'}
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, paddingTop: 4 }}>
-                  <span style={{ color: '#64748b' }}>Trạng thái trên App:</span>
-                  {renderStatusBadge(selectedRegistration.status)}
-                </div>
-
-                {selectedRegistration.preferredTimeSlot && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                    <span style={{ color: '#64748b' }}>Khung giờ đăng ký:</span>
-                    <strong style={{ color: '#1d4ed8' }}>
-                      {selectedRegistration.preferredTimeSlot}
-                    </strong>
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                  <span style={{ color: '#64748b' }}>Loại đăng ký:</span>
-                  <strong style={{ color: '#0f172a' }}>
-                    {selectedRegistration.registrationType === 'PRE_REGISTRATION'
-                      ? 'ĐK nhận thông báo đợt hiến'
-                      : 'Xác nhận theo đợt'}
-                  </strong>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                  <span style={{ color: '#64748b' }}>Tỉnh / Khu vực:</span>
-                  <strong style={{ color: '#0f172a' }}>
-                    {selectedRegistration.provinceName || selectedRegistration.areaName || '—'}
-                  </strong>
-                </div>
-
-                {selectedRegistration.address && (
-                  <div style={{ fontSize: 13 }}>
-                    <span style={{ color: '#64748b' }}>Địa chỉ: </span>
-                    <span style={{ color: '#0f172a', fontWeight: 500 }}>
-                      {selectedRegistration.address}
-                    </span>
-                  </div>
-                )}
-
-                {selectedRegistration.note && (
-                  <div style={{ fontSize: 13 }}>
-                    <span style={{ color: '#64748b' }}>Ghi chú: </span>
-                    <span style={{ color: '#0284c7', fontWeight: 500 }}>
-                      {selectedRegistration.note}
-                    </span>
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: '#64748b' }}>
-                  <span>Thời gian:</span>
-                  <span>{formatDateTime(selectedRegistration.respondedAt || selectedRegistration.createdAt)}</span>
-                </div>
-              </div>
-
-              {/* Thông tin sự kiện liên kết (nếu có) */}
-              {selectedRegistration.eventId && (
-                <div
-                  style={{
-                    border: '1px solid #bfdbfe',
-                    background: '#eff6ff',
-                    borderRadius: 12,
-                    padding: 13,
-                    fontSize: 13,
-                  }}
-                >
-                  <div style={{ fontWeight: 700, color: '#1d4ed8', marginBottom: 4 }}>
-                    Đợt hiến máu đã phản hồi:
-                  </div>
-                  <div style={{ fontWeight: 600, color: '#0f172a' }}>
-                    {selectedRegistration.eventId.title}
-                  </div>
-                  <div style={{ color: '#475569', fontSize: 12.5, marginTop: 3 }}>
-                    📍 {selectedRegistration.eventId.locationName} •{' '}
-                    {formatDate(selectedRegistration.eventId.eventDate)} (
-                    {selectedRegistration.eventId.startTime} -{' '}
-                    {selectedRegistration.eventId.endTime})
-                  </div>
-                </div>
-              )}
-
-              {/* Trạng thái thông báo nhắc nhở (cách 1 ngày & sắp đến giờ) */}
-              {selectedRegistration.registrationType === 'EVENT_REGISTRATION' && (
-                <div
-                  style={{
-                    border: '1px solid #e2e8f0',
-                    background: '#f8fafc',
-                    borderRadius: 12,
-                    padding: 12,
-                    fontSize: 12.5,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 7,
-                  }}
-                >
-                  <div style={{ fontWeight: 700, color: '#334155', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <Bell size={13} color="#2563eb" />
-                    <span>Trạng thái thông báo nhắc nhở:</span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ color: '#64748b' }}>Nhắc trước 1 ngày:</span>
-                    {selectedRegistration.reminded1DayBefore ? (
-                      <span style={{ color: '#16a34a', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        <CheckCircle2 size={12} color="#16a34a" />
-                        <span>Đã gửi {selectedRegistration.reminded1DayAt ? `(${formatDateTime(selectedRegistration.reminded1DayAt)})` : ''}</span>
-                      </span>
-                    ) : (
-                      <span style={{ color: '#94a3b8' }}>Chưa gửi (tự động trước 24h)</span>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ color: '#64748b' }}>Nhắc sắp đến giờ:</span>
-                    {selectedRegistration.remindedUpcoming ? (
-                      <span style={{ color: '#16a34a', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        <CheckCircle2 size={12} color="#16a34a" />
-                        <span>Đã gửi {selectedRegistration.remindedUpcomingAt ? `(${formatDateTime(selectedRegistration.remindedUpcomingAt)})` : ''}</span>
-                      </span>
-                    ) : (
-                      <span style={{ color: '#94a3b8' }}>Chưa gửi (tự động trước 2h)</span>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Footer Drawer có nút thao tác & Đóng giữ nguyên form đợt hiến */}
-            <div
-              style={{
-                padding: '14px 20px',
-                borderTop: '1px solid #e2e8f0',
-                background: '#f8fafc',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-              }}
-            >
+      {/* ================= SLIDE-OVER DRAWER BÊN PHẢI: CHI TIẾT NGƯỜI ĐĂNG KÝ (CHRONICLE DETAIL SHEET, STACKABLE) ================= */}
+      <DetailSheet
+        open={Boolean(selectedRegistration)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedRegistration(null);
+        }}
+        size="md"
+        zIndex={selectedEventDetail ? 1420 : 1400}
+        icon={<UserIcon className="size-4" />}
+        title={
+          selectedEventDetail ? 'Hồ sơ người tham gia đợt hiến' : 'Chi tiết đăng ký hiến máu'
+        }
+        description={
+          selectedEventDetail ? (
+            <>
+              Thuộc đợt:{' '}
+              <strong style={{ color: 'var(--dm-blue-text)' }}>{selectedEventDetail.title}</strong>
+            </>
+          ) : selectedRegistration ? (
+            selectedRegistration.fullName
+          ) : undefined
+        }
+        footer={
+          selectedRegistration && (
+            <>
               <button
                 type="button"
                 onClick={() => setSelectedRegistration(null)}
                 style={{
                   padding: '8px 14px',
                   borderRadius: 8,
-                  border: '1px solid #cbd5e1',
-                  background: '#ffffff',
-                  color: '#475569',
+                  border: '1px solid var(--dm-border-strong)',
+                  background: 'var(--dm-surface)',
+                  color: 'var(--dm-text-secondary)',
                   fontWeight: 600,
                   fontSize: 13,
                   cursor: 'pointer',
@@ -1839,9 +1730,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                     style={{
                       padding: '8px 12px',
                       borderRadius: 8,
-                      border: '1px solid #cbd5e1',
-                      background: '#ffffff',
-                      color: '#64748b',
+                      border: '1px solid var(--dm-border-strong)',
+                      background: 'var(--dm-surface)',
+                      color: 'var(--dm-text-muted)',
                       fontWeight: 600,
                       fontSize: 12,
                       cursor: 'pointer',
@@ -1851,79 +1742,309 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                   </button>
                 )}
               </div>
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* ================= SLIDE-OVER DRAWER BÊN PHẢI: CHI TIẾT ĐỢT HIẾN MÁU ================= */}
-      {selectedEventDetail && (
-        <>
-          <div
-            onClick={() => setSelectedEventDetail(null)}
-            style={{
-              position: 'fixed',
-              inset: 0,
-              background: 'rgba(15, 23, 42, 0.35)',
-              zIndex: 9998,
-            }}
-          />
-          <div
-            style={{
-              position: 'fixed',
-              top: 0,
-              right: 0,
-              bottom: 0,
-              width: 820,
-              maxWidth: '96vw',
-              background: '#ffffff',
-              zIndex: 9999,
-              boxShadow: '-8px 0 30px rgba(15, 23, 42, 0.15)',
-              display: 'flex',
-              flexDirection: 'column',
-            }}
-          >
-            <div
-              style={{
-                padding: '16px 20px',
-                borderBottom: '1px solid #e2e8f0',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <div>
-                <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: '#0f172a' }}>
-                  {selectedEventDetail.title}
-                </h3>
-                <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
-                  {selectedEventDetail.areaName || 'Toàn hệ thống'}
+            </>
+          )
+        }
+      >
+        {selectedRegistration && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {/* Khối User + Ảnh đại diện */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 14,
+                  padding: 14,
+                  background: 'var(--dm-surface-subtle)',
+                  borderRadius: 12,
+                  border: '1px solid var(--dm-border)',
+                }}
+              >
+                {selectedRegistration.userId?.avatarUrl ? (
+                  <img
+                    src={selectedRegistration.userId.avatarUrl}
+                    alt={selectedRegistration.fullName}
+                    style={{
+                      width: 58,
+                      height: 58,
+                      borderRadius: '50%',
+                      objectFit: 'cover',
+                      border: '2px solid var(--dm-blue-border)',
+                    }}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      width: 58,
+                      height: 58,
+                      borderRadius: '50%',
+                      background: 'var(--dm-blue-bg)',
+                      color: 'var(--dm-blue-text)',
+                      fontWeight: 800,
+                      fontSize: 22,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {getInitials(selectedRegistration.fullName)}
+                  </div>
+                )}
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--dm-text-strong)' }}>
+                    {selectedRegistration.fullName}
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--dm-text-secondary)', marginTop: 3, display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <Phone size={13} color="#64748b" />
+                    <a
+                      href={`tel:${selectedRegistration.phone}`}
+                      style={{ color: 'var(--dm-blue-text)', textDecoration: 'none', fontWeight: 600 }}
+                    >
+                      {selectedRegistration.phone}
+                    </a>
+                  </div>
+                  {selectedRegistration.userId?.email && (
+                    <div style={{ fontSize: 12, color: 'var(--dm-text-muted)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <Mail size={12} color="#64748b" />
+                      <span>{selectedRegistration.userId.email}</span>
+                    </div>
+                  )}
                 </div>
               </div>
+
+              {/* Thông tin hiến máu */}
+              <div
+                style={{
+                  border: '1px solid var(--dm-border)',
+                  borderRadius: 12,
+                  padding: 14,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 11,
+                }}
+              >
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--dm-text-strong)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Activity size={15} color="#dc2626" />
+                  <span>Thông tin hiến máu</span>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <div style={{ background: 'var(--dm-surface-subtle)', padding: 10, borderRadius: 8 }}>
+                    <div style={{ fontSize: 11.5, color: 'var(--dm-text-muted)' }}>Nhóm máu</div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 3 }}>
+                      <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--dm-red-text)' }}>
+                        {selectedRegistration.bloodType === 'UNKNOWN'
+                          ? 'Chưa rõ'
+                          : selectedRegistration.bloodType}
+                      </div>
+                      <select
+                        value={selectedRegistration.bloodType || 'UNKNOWN'}
+                        onChange={(e) => {
+                          const nextBt = e.target.value;
+                          if (nextBt && nextBt !== selectedRegistration.bloodType) {
+                            handleUpdateRegistrationStatus(
+                              selectedRegistration._id,
+                              selectedRegistration.status,
+                              nextBt
+                            );
+                          }
+                        }}
+                        style={{
+                          padding: '3px 6px',
+                          borderRadius: 6,
+                          border: '1px solid var(--dm-border-strong)',
+                          fontSize: 12,
+                          fontWeight: 600,
+                          color: 'var(--dm-text-strong)',
+                          background: 'var(--dm-surface)',
+                          cursor: 'pointer',
+                        }}
+                        title="Cập nhật nhóm máu thực tế"
+                      >
+                        <option value="UNKNOWN">Chưa rõ</option>
+                        {BLOOD_TYPES.map((bt) => (
+                          <option key={bt} value={bt}>
+                            {bt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div style={{ background: 'var(--dm-surface-subtle)', padding: 10, borderRadius: 8 }}>
+                    <div style={{ fontSize: 11.5, color: 'var(--dm-text-muted)' }}>Cân nặng</div>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--dm-text-strong)', marginTop: 2 }}>
+                      {selectedRegistration.weightKg ? `${selectedRegistration.weightKg} kg` : '—'}
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, paddingTop: 4 }}>
+                  <span style={{ color: 'var(--dm-text-muted)' }}>Trạng thái trên App:</span>
+                  {renderStatusBadge(selectedRegistration.status)}
+                </div>
+
+                {selectedRegistration.preferredTimeSlot && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+                    <span style={{ color: 'var(--dm-text-muted)' }}>Khung giờ đăng ký:</span>
+                    <strong style={{ color: 'var(--dm-blue-text)' }}>
+                      {selectedRegistration.preferredTimeSlot}
+                    </strong>
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+                  <span style={{ color: 'var(--dm-text-muted)' }}>Loại đăng ký:</span>
+                  <strong style={{ color: 'var(--dm-text-strong)' }}>
+                    {selectedRegistration.registrationType === 'PRE_REGISTRATION'
+                      ? 'ĐK nhận thông báo đợt hiến'
+                      : 'Xác nhận theo đợt'}
+                  </strong>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+                  <span style={{ color: 'var(--dm-text-muted)' }}>Tỉnh / Khu vực:</span>
+                  <strong style={{ color: 'var(--dm-text-strong)' }}>
+                    {selectedRegistration.provinceName || selectedRegistration.areaName || '—'}
+                  </strong>
+                </div>
+
+                {selectedRegistration.address && (
+                  <div style={{ fontSize: 13 }}>
+                    <span style={{ color: 'var(--dm-text-muted)' }}>Địa chỉ: </span>
+                    <span style={{ color: 'var(--dm-text-strong)', fontWeight: 500 }}>
+                      {selectedRegistration.address}
+                    </span>
+                  </div>
+                )}
+
+                {selectedRegistration.note && (
+                  <div style={{ fontSize: 13 }}>
+                    <span style={{ color: 'var(--dm-text-muted)' }}>Ghi chú: </span>
+                    <span style={{ color: 'var(--dm-blue-text)', fontWeight: 500 }}>
+                      {selectedRegistration.note}
+                    </span>
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: 'var(--dm-text-muted)' }}>
+                  <span>Thời gian:</span>
+                  <span>{formatDateTime(selectedRegistration.respondedAt || selectedRegistration.createdAt)}</span>
+                </div>
+              </div>
+
+              {/* Thông tin sự kiện liên kết (nếu có) */}
+              {selectedRegistration.eventId && (
+                <div
+                  style={{
+                    border: '1px solid var(--dm-blue-border)',
+                    background: 'var(--dm-blue-bg)',
+                    borderRadius: 12,
+                    padding: 13,
+                    fontSize: 13,
+                  }}
+                >
+                  <div style={{ fontWeight: 700, color: 'var(--dm-blue-text)', marginBottom: 4 }}>
+                    Đợt hiến máu đã phản hồi:
+                  </div>
+                  <div style={{ fontWeight: 600, color: 'var(--dm-text-strong)' }}>
+                    {selectedRegistration.eventId.title}
+                  </div>
+                  <div style={{ color: 'var(--dm-text-secondary)', fontSize: 12.5, marginTop: 3 }}>
+                    📍 {selectedRegistration.eventId.locationName} •{' '}
+                    {formatDate(selectedRegistration.eventId.eventDate)} (
+                    {selectedRegistration.eventId.startTime} -{' '}
+                    {selectedRegistration.eventId.endTime})
+                  </div>
+                </div>
+              )}
+
+              {/* Trạng thái thông báo nhắc nhở (cách 1 ngày & sắp đến giờ) */}
+              {selectedRegistration.registrationType === 'EVENT_REGISTRATION' && (
+                <div
+                  style={{
+                    border: '1px solid var(--dm-border)',
+                    background: 'var(--dm-surface-subtle)',
+                    borderRadius: 12,
+                    padding: 12,
+                    fontSize: 12.5,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 7,
+                  }}
+                >
+                  <div style={{ fontWeight: 700, color: 'var(--dm-text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Bell size={13} color="#2563eb" />
+                    <span>Trạng thái thông báo nhắc nhở:</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ color: 'var(--dm-text-muted)' }}>Nhắc trước 1 ngày:</span>
+                    {selectedRegistration.reminded1DayBefore ? (
+                      <span style={{ color: 'var(--dm-green-text)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <CheckCircle2 size={12} color="#16a34a" />
+                        <span>Đã gửi {selectedRegistration.reminded1DayAt ? `(${formatDateTime(selectedRegistration.reminded1DayAt)})` : ''}</span>
+                      </span>
+                    ) : (
+                      <span style={{ color: 'var(--dm-text-muted)' }}>Chưa gửi (tự động trước 24h)</span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ color: 'var(--dm-text-muted)' }}>Nhắc sắp đến giờ:</span>
+                    {selectedRegistration.remindedUpcoming ? (
+                      <span style={{ color: 'var(--dm-green-text)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <CheckCircle2 size={12} color="#16a34a" />
+                        <span>Đã gửi {selectedRegistration.remindedUpcomingAt ? `(${formatDateTime(selectedRegistration.remindedUpcomingAt)})` : ''}</span>
+                      </span>
+                    ) : (
+                      <span style={{ color: 'var(--dm-text-muted)' }}>Chưa gửi (tự động trước 2h)</span>
+                    )}
+                  </div>
+                </div>
+              )}
+          </div>
+        )}
+      </DetailSheet>
+
+      {/* ================= SLIDE-OVER DRAWER BÊN PHẢI: CHI TIẾT ĐỢT HIẾN MÁU (CHRONICLE DETAIL SHEET) ================= */}
+      <DetailSheet
+        open={Boolean(selectedEventDetail)}
+        onOpenChange={(open) => {
+          if (!open && !selectedRegistration) setSelectedEventDetail(null);
+        }}
+        size="2xl"
+        zIndex={1400}
+        icon={<Droplet className="size-4" />}
+        title={selectedEventDetail?.title || ''}
+        description={selectedEventDetail ? selectedEventDetail.areaName || 'Toàn hệ thống' : undefined}
+        footer={
+          selectedEventDetail && (
+            <div className="flex w-full justify-end">
               <button
                 type="button"
                 onClick={() => setSelectedEventDetail(null)}
                 style={{
-                  background: '#f1f5f9',
-                  border: 'none',
+                  padding: '8px 16px',
                   borderRadius: 8,
-                  width: 30,
-                  height: 30,
+                  border: '1px solid var(--dm-border-strong)',
+                  background: 'var(--dm-surface)',
+                  color: 'var(--dm-text-secondary)',
+                  fontWeight: 600,
+                  fontSize: 13,
                   cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
                 }}
               >
-                <X size={16} />
+                Đóng
               </button>
             </div>
-
-            <div style={{ padding: 20, overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          )
+        }
+      >
+        {selectedEventDetail && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div
                 style={{
-                  background: '#f8fafc',
-                  border: '1px solid #e2e8f0',
+                  background: 'var(--dm-surface-subtle)',
+                  border: '1px solid var(--dm-border)',
                   borderRadius: 10,
                   padding: 13,
                   display: 'flex',
@@ -1936,7 +2057,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                   <MapPin size={15} color="#2563eb" style={{ marginTop: 2 }} />
                   <div>
                     <div style={{ fontWeight: 700 }}>{selectedEventDetail.locationName}</div>
-                    <div style={{ color: '#64748b', fontSize: 12 }}>{selectedEventDetail.address}</div>
+                    <div style={{ color: 'var(--dm-text-muted)', fontSize: 12 }}>{selectedEventDetail.address}</div>
                     {Boolean(selectedEventDetail.googleMapsUrl || selectedEventDetail.address) && (
                       <a
                         href={
@@ -1952,7 +2073,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                           alignItems: 'center',
                           gap: 4,
                           fontSize: 12,
-                          color: '#2563eb',
+                          color: 'var(--dm-blue-text)',
                           fontWeight: 600,
                           textDecoration: 'none',
                           marginTop: 4,
@@ -1993,7 +2114,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--dm-text-strong)' }}>
                   Người dân phản hồi từ App ({eventResponses.length})
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -2005,9 +2126,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                     style={{
                       padding: '5px 10px',
                       borderRadius: 6,
-                      border: '1px solid #bfdbfe',
-                      background: '#eff6ff',
-                      color: '#1d4ed8',
+                      border: '1px solid var(--dm-blue-border)',
+                      background: 'var(--dm-blue-bg)',
+                      color: 'var(--dm-blue-text)',
                       fontSize: 12,
                       fontWeight: 600,
                       cursor: sendingReminder ? 'not-allowed' : 'pointer',
@@ -2020,36 +2141,19 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                     <Bell size={13} color="#2563eb" />
                     <span>{sendingReminder ? 'Đang gửi...' : 'Gửi nhắc nhở'}</span>
                   </button>
-                  <button
-                    type="button"
+                  <ExcelExportButton
                     onClick={() => handleExportEventParticipantsExcel(selectedEventDetail, eventResponses)}
                     title="Xuất phiếu theo dõi đợt hiến máu này ra file Excel có biểu mẫu"
-                    style={{
-                      padding: '5px 10px',
-                      borderRadius: 6,
-                      border: '1px solid #bbf7d0',
-                      background: '#f0fdf4',
-                      color: '#15803d',
-                      fontSize: 12,
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                    }}
-                  >
-                    <FileSpreadsheet size={13} />
-                    <span>Xuất Excel</span>
-                  </button>
+                  />
                   <button
                     type="button"
                     onClick={() => handleToggleEventStatus(selectedEventDetail)}
                     style={{
                       padding: '5px 12px',
                       borderRadius: 6,
-                      border: '1px solid #cbd5e1',
-                      background: '#ffffff',
-                      color: '#334155',
+                      border: '1px solid var(--dm-border-strong)',
+                      background: 'var(--dm-surface)',
+                      color: 'var(--dm-text-secondary)',
                       fontSize: 12,
                       fontWeight: 600,
                       cursor: 'pointer',
@@ -2061,11 +2165,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
               </div>
 
               {loadingDetail ? (
-                <div style={{ padding: 24, textAlign: 'center', color: '#64748b', fontSize: 13 }}>
-                  Đang tải...
-                </div>
+                <SyncLogoLoader size="sm" message="Đang tải danh sách người tham gia..." />
               ) : eventResponses.length === 0 ? (
-                <div style={{ padding: 24, textAlign: 'center', color: '#64748b', fontSize: 13 }}>
+                <div style={{ padding: 24, textAlign: 'center', color: 'var(--dm-text-muted)', fontSize: 13 }}>
                   Chưa có người dân xác nhận trên App.
                 </div>
               ) : (
@@ -2073,11 +2175,11 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                   style={{
                     flex: 1,
                     minHeight: 380,
-                    border: '1px solid #e2e8f0',
+                    border: '1px solid var(--dm-border)',
                     borderRadius: 10,
                     overflowX: 'auto',
                     overflowY: 'auto',
-                    background: '#ffffff',
+                    background: 'var(--dm-surface)',
                   }}
                 >
                   <datalist id="blood-volume-presets">
@@ -2086,27 +2188,20 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                     <option value="450" />
                   </datalist>
                   <table
+                    className="sos-clean-table"
                     style={{
                       width: '100%',
                       borderCollapse: 'collapse',
-                      fontSize: 12.5,
                       minWidth: 680,
                     }}
                   >
                     <thead>
-                      <tr
-                        style={{
-                          background: '#f8fafc',
-                          borderBottom: '1px solid #e2e8f0',
-                          color: '#475569',
-                          textAlign: 'left',
-                        }}
-                      >
-                        <th style={{ padding: '9px 10px', fontWeight: 700 }}>Người tham gia</th>
-                        <th style={{ padding: '9px 8px', fontWeight: 700, width: 120 }}>Nhóm máu</th>
-                        <th style={{ padding: '9px 8px', fontWeight: 700, width: 125 }}>Lượng máu (ml)</th>
-                        <th style={{ padding: '9px 8px', fontWeight: 700, width: 130 }}>Trạng thái</th>
-                        <th style={{ padding: '9px 10px', fontWeight: 700, textAlign: 'right', width: 145 }}>
+                      <tr>
+                        <th>Người tham gia</th>
+                        <th style={{ width: 120 }}>Nhóm máu</th>
+                        <th style={{ width: 125 }}>Lượng máu (ml)</th>
+                        <th style={{ width: 130 }}>Trạng thái</th>
+                        <th style={{ textAlign: 'right', width: 145 }}>
                           Thao tác
                         </th>
                       </tr>
@@ -2118,15 +2213,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                         const isRowBusy = completingRegId === r._id;
 
                         return (
-                          <tr
-                            key={r._id}
-                            style={{
-                              borderBottom: '1px solid #f1f5f9',
-                              background: '#ffffff',
-                            }}
-                          >
+                          <tr key={r._id}>
                             {/* Người tham gia */}
-                            <td style={{ padding: '10px' }}>
+                            <td>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                 {r.userId?.avatarUrl ? (
                                   <img
@@ -2137,7 +2226,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                                       height: 30,
                                       borderRadius: '50%',
                                       objectFit: 'cover',
-                                      border: '1px solid #bfdbfe',
+                                      border: '1px solid var(--border)',
                                       flexShrink: 0,
                                     }}
                                   />
@@ -2147,9 +2236,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                                       width: 30,
                                       height: 30,
                                       borderRadius: '50%',
-                                      background: isCompleted ? '#dcfce7' : '#dbeafe',
-                                      color: isCompleted ? '#15803d' : '#1d4ed8',
-                                      fontWeight: 700,
+                                      background: isCompleted ? 'var(--dm-green-bg)' : 'var(--dm-blue-bg)',
+                                      color: isCompleted ? 'var(--dm-green-text)' : 'var(--dm-blue-text)',
+                                      fontWeight: 600,
                                       fontSize: 11.5,
                                       display: 'flex',
                                       alignItems: 'center',
@@ -2163,18 +2252,15 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                                 <div style={{ minWidth: 0 }}>
                                   <div
                                     onClick={() => setSelectedRegistration(r)}
+                                    className="ch-tbl-primary"
                                     style={{
-                                      fontWeight: 700,
-                                      color: '#2563eb',
                                       cursor: 'pointer',
-                                      textDecoration: 'underline',
-                                      textUnderlineOffset: 2,
                                     }}
                                     title="Nhấn để xem hồ sơ chi tiết"
                                   >
                                     {r.fullName}
                                   </div>
-                                  <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 1 }}>
+                                  <div className="ch-tbl-meta" style={{ marginTop: 1 }}>
                                     {r.phone}
                                     {r.weightKg ? ` • ${r.weightKg}kg` : ''}
                                     {r.preferredTimeSlot ? ` • ${r.preferredTimeSlot}` : ''}
@@ -2184,13 +2270,13 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                             </td>
 
                             {/* Nhóm máu (điền trực tiếp trong form) */}
-                            <td style={{ padding: '10px 8px' }}>
+                            <td>
                               {isCompleted ? (
                                 <span
                                   style={{
-                                    background: '#fee2e2',
-                                    color: '#dc2626',
-                                    fontWeight: 700,
+                                    background: 'var(--dm-red-bg)',
+                                    color: 'var(--dm-red-text)',
+                                    fontWeight: 600,
                                     padding: '3px 8px',
                                     borderRadius: 999,
                                     fontSize: 11.5,
@@ -2219,12 +2305,11 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                                     width: '100%',
                                     padding: '5px 6px',
                                     borderRadius: 6,
-                                    border:
-                                      draft.bloodType === 'UNKNOWN'
-                                        ? '1px solid #fca5a5'
-                                        : '1px solid #cbd5e1',
-                                    background: draft.bloodType === 'UNKNOWN' ? '#fef2f2' : '#ffffff',
-                                    color: draft.bloodType === 'UNKNOWN' ? '#dc2626' : '#0f172a',
+                                    border: draft.bloodType === 'UNKNOWN'
+                                        ? '1px solid var(--dm-red-border)'
+                                        : '1px solid var(--dm-border-strong)',
+                                    background: draft.bloodType === 'UNKNOWN' ? 'var(--dm-red-bg)' : 'var(--dm-surface)',
+                                    color: draft.bloodType === 'UNKNOWN' ? 'var(--dm-red-text)' : 'var(--dm-text-strong)',
                                     fontWeight: 600,
                                     fontSize: 12,
                                   }}
@@ -2240,13 +2325,12 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                             </td>
 
                             {/* Số lượng máu đã hiến (ml) */}
-                            <td style={{ padding: '10px 8px' }}>
+                            <td>
                               {isCompleted ? (
                                 <span
+                                  className="ch-tbl-mono"
                                   style={{
-                                    fontWeight: 700,
-                                    color: '#15803d',
-                                    fontSize: 12.5,
+                                    color: 'var(--dm-green-text)',
                                   }}
                                 >
                                   {r.donatedVolumeMl ? `${r.donatedVolumeMl} ml` : '—'}
@@ -2275,13 +2359,13 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                                       width: 72,
                                       padding: '5px 6px',
                                       borderRadius: 6,
-                                      border: '1px solid #cbd5e1',
+                                      border: '1px solid var(--dm-border-strong)',
                                       fontSize: 12,
-                                      color: '#0f172a',
-                                      background: '#ffffff',
+                                      color: 'var(--dm-text-strong)',
+                                      background: 'var(--dm-surface)',
                                     }}
                                   />
-                                  <span style={{ fontSize: 11.5, color: '#64748b', fontWeight: 600 }}>
+                                  <span style={{ fontSize: 11.5, color: 'var(--dm-text-muted)', fontWeight: 600 }}>
                                     ml
                                   </span>
                                 </div>
@@ -2292,7 +2376,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                             <td style={{ padding: '10px 8px' }}>
                               <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'flex-start' }}>
                                 {renderStatusBadge(r.status)}
-                                <span style={{ fontSize: 10.5, color: '#64748b' }}>
+                                <span style={{ fontSize: 10.5, color: 'var(--dm-text-muted)' }}>
                                   {formatDateTime(r.respondedAt || r.createdAt)}
                                 </span>
                               </div>
@@ -2308,9 +2392,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                                   style={{
                                     padding: '5px 6px',
                                     borderRadius: 6,
-                                    border: '1px solid #e2e8f0',
-                                    background: '#ffffff',
-                                    color: '#475569',
+                                    border: '1px solid var(--dm-border)',
+                                    background: 'var(--dm-surface)',
+                                    color: 'var(--dm-text-secondary)',
                                     cursor: 'pointer',
                                     display: 'inline-flex',
                                     alignItems: 'center',
@@ -2349,9 +2433,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                                     style={{
                                       padding: '5px 9px',
                                       borderRadius: 6,
-                                      border: '1px solid #bbf7d0',
-                                      background: '#f0fdf4',
-                                      color: '#15803d',
+                                      border: '1px solid var(--dm-green-border)',
+                                      background: 'var(--dm-green-bg)',
+                                      color: 'var(--dm-green-text)',
                                       fontSize: 11.5,
                                       fontWeight: 600,
                                       cursor: isRowBusy ? 'not-allowed' : 'pointer',
@@ -2370,9 +2454,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                                     style={{
                                       padding: '5px 9px',
                                       borderRadius: 6,
-                                      border: '1px solid #cbd5e1',
-                                      background: '#ffffff',
-                                      color: '#64748b',
+                                      border: '1px solid var(--dm-border-strong)',
+                                      background: 'var(--dm-surface)',
+                                      color: 'var(--dm-text-muted)',
                                       fontSize: 11.5,
                                       fontWeight: 500,
                                       cursor: isRowBusy ? 'not-allowed' : 'pointer',
@@ -2391,10 +2475,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                   </table>
                 </div>
               )}
-            </div>
           </div>
-        </>
-      )}
+        )}
+      </DetailSheet>
 
       {/* ================= MODAL TẠO ĐỢT HIẾN MÁU (2 CỘT: FORM + MAP SEARCH & PICKER) ================= */}
       {isCreateOpen && (
@@ -2412,7 +2495,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
         >
           <div
             style={{
-              background: '#ffffff',
+              background: 'var(--dm-surface)',
               borderRadius: 14,
               width: '100%',
               maxWidth: 1040,
@@ -2424,7 +2507,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
             <div
               style={{
                 padding: '14px 20px',
-                borderBottom: '1px solid #e2e8f0',
+                borderBottom: '1px solid var(--dm-border)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -2432,7 +2515,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Droplet size={18} color="#dc2626" />
-                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--dm-text-strong)' }}>
                   Tạo đợt hiến máu & Gửi thông báo App
                 </h3>
               </div>
@@ -2440,7 +2523,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                 type="button"
                 onClick={() => setIsCreateOpen(false)}
                 style={{
-                  background: '#f1f5f9',
+                  background: 'var(--dm-surface-muted)',
                   border: 'none',
                   borderRadius: 8,
                   width: 30,
@@ -2467,7 +2550,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
               {/* CỘT TRÁI: FORM NHẬP THÔNG TIN */}
               <form onSubmit={handleCreateEvent} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#1e293b', marginBottom: 4 }}>
+                  <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: 'var(--dm-text-body)', marginBottom: 4 }}>
                     Tên đợt hiến máu *
                   </label>
                   <input
@@ -2479,14 +2562,14 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                       width: '100%',
                       padding: '8px 11px',
                       borderRadius: 8,
-                      border: '1px solid #cbd5e1',
+                      border: '1px solid var(--dm-border-strong)',
                       fontSize: 13,
                     }}
                   />
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#1e293b', marginBottom: 4 }}>
+                  <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: 'var(--dm-text-body)', marginBottom: 4 }}>
                     Khu vực *
                   </label>
                   {!isAdmin && authorityAreaId ? (
@@ -2502,21 +2585,24 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                         width: '100%',
                         padding: '8px 11px',
                         borderRadius: 8,
-                        border: '1px solid #cbd5e1',
+                        border: '1px solid var(--dm-border-strong)',
                         fontSize: 13,
-                        background: '#f1f5f9',
-                        color: '#475569',
+                        background: 'var(--dm-surface-muted)',
+                        color: 'var(--dm-text-secondary)',
                         cursor: 'not-allowed',
                       }}
                     />
                   ) : (
                     <div>
-                      <div style={{ fontSize: 11.5, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                      <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--dm-text-secondary)', marginBottom: 4 }}>
                         Phường / Xã ({daNangProvince?.name || 'Thành phố Đà Nẵng'})
                       </div>
-                      <SearchableSelect
-                        ariaLabel="Chọn Phường / Xã tổ chức hiến máu"
-                        searchPlaceholder="Tìm nhanh Phường / Xã..."
+                      <DaNangAreaSelect
+                        wards={daNangWards}
+                        allValue=""
+                        valueKey="_id"
+                        ariaLabel="Chọn địa bàn tổ chức hiến máu"
+                        highlightActive={false}
                         value={getSelectedWardValue(formAreaId, daNangWardIds, canonicalAreaIdMap)}
                         onChange={(wardId) => {
                           const nextAreaId = wardId || daNangProvinceId || 'ALL';
@@ -2526,27 +2612,10 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                         }}
                         triggerStyle={{
                           width: '100%',
-                          padding: '8px 11px',
-                          borderRadius: 8,
-                          border: '1px solid #cbd5e1',
-                          fontSize: 13,
-                          background: '#ffffff',
+                          height: '38px',
                         }}
-                        options={[
-                          {
-                            value: '',
-                            label: `Toàn ${daNangProvince?.name || 'Thành phố Đà Nẵng'} (${daNangWards.length} Phường/Xã)`,
-                            keywords: 'tat ca toan thanh pho da nang',
-                          },
-                          ...daNangWards.map((w) => ({
-                            value: w._id,
-                            label: w.name,
-                            badgeText: w.code || undefined,
-                            keywords: `${w.name} ${w.code || ''}`,
-                          })),
-                        ]}
                       />
-                      <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
+                      <div style={{ fontSize: 11, color: 'var(--dm-text-muted)', marginTop: 4 }}>
                         Khu vực áp dụng: <strong>{daNangProvince?.name || 'Thành phố Đà Nẵng'}</strong>
                       </div>
                     </div>
@@ -2555,7 +2624,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#1e293b', marginBottom: 4 }}>
+                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: 'var(--dm-text-body)', marginBottom: 4 }}>
                       Địa điểm tổ chức *
                     </label>
                     <input
@@ -2568,13 +2637,13 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                         width: '100%',
                         padding: '8px 11px',
                         borderRadius: 8,
-                        border: '1px solid #cbd5e1',
+                        border: '1px solid var(--dm-border-strong)',
                         fontSize: 13,
                       }}
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#1e293b', marginBottom: 4 }}>
+                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: 'var(--dm-text-body)', marginBottom: 4 }}>
                       Địa chỉ *
                     </label>
                     <input
@@ -2587,7 +2656,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                         width: '100%',
                         padding: '8px 11px',
                         borderRadius: 8,
-                        border: '1px solid #cbd5e1',
+                        border: '1px solid var(--dm-border-strong)',
                         fontSize: 13,
                       }}
                     />
@@ -2596,7 +2665,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
 
                 {/* Khung tạo địa chỉ map là bắt buộc */}
                 <div>
-                  <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#1e293b', marginBottom: 4 }}>
+                  <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: 'var(--dm-text-body)', marginBottom: 4 }}>
                     Địa chỉ Google Maps / Link dẫn đường <span style={{ color: '#ef4444' }}>*</span>
                   </label>
                   <div style={{ display: 'flex', gap: 8 }}>
@@ -2610,9 +2679,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                         flex: 1,
                         padding: '8px 11px',
                         borderRadius: 8,
-                        border: '1px solid #cbd5e1',
+                        border: '1px solid var(--dm-border-strong)',
                         fontSize: 13,
-                        background: '#f8fafc',
+                        background: 'var(--dm-surface-subtle)',
                       }}
                     />
                     {Boolean(formMapUrl.trim()) && (
@@ -2627,9 +2696,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                         style={{
                           padding: '8px 12px',
                           borderRadius: 8,
-                          border: '1px solid #cbd5e1',
-                          background: '#f8fafc',
-                          color: '#2563eb',
+                          border: '1px solid var(--dm-border-strong)',
+                          background: 'var(--dm-surface-subtle)',
+                          color: 'var(--dm-blue-text)',
                           fontSize: 12.5,
                           fontWeight: 600,
                           textDecoration: 'none',
@@ -2648,7 +2717,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 1fr 90px', gap: 10 }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#1e293b', marginBottom: 4 }}>
+                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: 'var(--dm-text-body)', marginBottom: 4 }}>
                       Ngày tổ chức *
                     </label>
                     <input
@@ -2661,13 +2730,13 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                         width: '100%',
                         padding: '8px 11px',
                         borderRadius: 8,
-                        border: '1px solid #cbd5e1',
+                        border: '1px solid var(--dm-border-strong)',
                         fontSize: 13,
                       }}
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#1e293b', marginBottom: 4 }}>
+                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: 'var(--dm-text-body)', marginBottom: 4 }}>
                       Bắt đầu *
                     </label>
                     <input
@@ -2679,13 +2748,13 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                         width: '100%',
                         padding: '8px 11px',
                         borderRadius: 8,
-                        border: '1px solid #cbd5e1',
+                        border: '1px solid var(--dm-border-strong)',
                         fontSize: 13,
                       }}
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#1e293b', marginBottom: 4 }}>
+                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: 'var(--dm-text-body)', marginBottom: 4 }}>
                       Kết thúc *
                     </label>
                     <input
@@ -2697,13 +2766,13 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                         width: '100%',
                         padding: '8px 11px',
                         borderRadius: 8,
-                        border: '1px solid #cbd5e1',
+                        border: '1px solid var(--dm-border-strong)',
                         fontSize: 13,
                       }}
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#1e293b', marginBottom: 4 }}>
+                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: 'var(--dm-text-body)', marginBottom: 4 }}>
                       Chỉ tiêu
                     </label>
                     <input
@@ -2715,7 +2784,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                         width: '100%',
                         padding: '8px 11px',
                         borderRadius: 8,
-                        border: '1px solid #cbd5e1',
+                        border: '1px solid var(--dm-border-strong)',
                         fontSize: 13,
                       }}
                     />
@@ -2724,7 +2793,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: 10 }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#1e293b', marginBottom: 4 }}>
+                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: 'var(--dm-text-body)', marginBottom: 4 }}>
                       Cơ quan / Đơn vị tổ chức *
                     </label>
                     <input
@@ -2737,13 +2806,13 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                         width: '100%',
                         padding: '8px 11px',
                         borderRadius: 8,
-                        border: '1px solid #cbd5e1',
+                        border: '1px solid var(--dm-border-strong)',
                         fontSize: 13,
                       }}
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#1e293b', marginBottom: 4 }}>
+                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: 'var(--dm-text-body)', marginBottom: 4 }}>
                       SĐT liên hệ
                     </label>
                     <input
@@ -2755,7 +2824,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                         width: '100%',
                         padding: '8px 11px',
                         borderRadius: 8,
-                        border: '1px solid #cbd5e1',
+                        border: '1px solid var(--dm-border-strong)',
                         fontSize: 13,
                       }}
                     />
@@ -2763,7 +2832,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#1e293b', marginBottom: 5 }}>
+                  <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: 'var(--dm-text-body)', marginBottom: 5 }}>
                     Nhóm máu cần:
                   </label>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -2777,9 +2846,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                           style={{
                             padding: '5px 10px',
                             borderRadius: 6,
-                            border: `1px solid ${active ? '#2563eb' : '#cbd5e1'}`,
-                            background: active ? '#2563eb' : '#f8fafc',
-                            color: active ? '#ffffff' : '#334155',
+                            border: `1px solid ${active ? '#2563eb' : 'var(--dm-border-strong)'}`,
+                            background: active ? '#2563eb' : 'var(--dm-surface-subtle)',
+                            color: active ? '#ffffff' : 'var(--dm-text-secondary)',
                             fontWeight: 600,
                             fontSize: 12,
                             cursor: 'pointer',
@@ -2799,9 +2868,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                     style={{
                       padding: '8px 14px',
                       borderRadius: 8,
-                      border: '1px solid #cbd5e1',
-                      background: '#ffffff',
-                      color: '#334155',
+                      border: '1px solid var(--dm-border-strong)',
+                      background: 'var(--dm-surface)',
+                      color: 'var(--dm-text-secondary)',
                       fontWeight: 600,
                       fontSize: 13,
                       cursor: 'pointer',
@@ -2811,14 +2880,10 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                   </button>
                   <button
                     type="submit"
+                    className="sos-btn sos-btn--primary sos-btn--sm"
                     disabled={creating}
                     style={{
                       padding: '8px 16px',
-                      borderRadius: 8,
-                      border: '1px solid #2563eb',
-                      background: '#2563eb',
-                      color: '#ffffff',
-                      fontWeight: 600,
                       fontSize: 13,
                       cursor: creating ? 'not-allowed' : 'pointer',
                       opacity: creating ? 0.7 : 1,
@@ -2832,7 +2897,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
               {/* CỘT PHẢI: BẢN ĐỒ MAP SEARCH & TỌA ĐỘ DẪN ĐƯỜNG */}
               <div
                 style={{
-                  borderLeft: '1px solid #e2e8f0',
+                  borderLeft: '1px solid var(--dm-border)',
                   paddingLeft: 20,
                   height: '100%',
                 }}
@@ -2856,6 +2921,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
       {/* ================= MODAL BẮT BUỘC CHỌN NHÓM MÁU KHI XÁC NHẬN ĐÃ HIẾN MÁU ================= */}
       {bloodPromptReg && (
         <div
+          data-modal-layer="confirm"
           style={{
             position: 'fixed',
             inset: 0,
@@ -2870,7 +2936,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
         >
           <div
             style={{
-              background: '#ffffff',
+              background: 'var(--dm-surface)',
               borderRadius: 14,
               width: '100%',
               maxWidth: 420,
@@ -2882,7 +2948,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Droplet size={18} color="#dc2626" />
-                <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: '#0f172a' }}>
+                <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: 'var(--dm-text-strong)' }}>
                   Cập nhật nhóm máu người hiến
                 </h3>
               </div>
@@ -2891,7 +2957,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                 onClick={() => setBloodPromptReg(null)}
                 disabled={submittingBloodPrompt}
                 style={{
-                  background: '#f1f5f9',
+                  background: 'var(--dm-surface-muted)',
                   border: 'none',
                   borderRadius: 8,
                   width: 28,
@@ -2906,11 +2972,11 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
               </button>
             </div>
 
-            <div style={{ fontSize: 13, color: '#475569', lineHeight: 1.5, marginBottom: 12 }}>
-              Người tham gia <strong style={{ color: '#0f172a' }}>{bloodPromptReg.fullName}</strong> ({bloodPromptReg.phone}) cần xác nhận <strong>nhóm máu</strong> và <strong>số lượng máu đã hiến (ml)</strong> để hoàn tất <strong>Đã hiến máu</strong>:
+            <div style={{ fontSize: 13, color: 'var(--dm-text-secondary)', lineHeight: 1.5, marginBottom: 12 }}>
+              Người tham gia <strong style={{ color: 'var(--dm-text-strong)' }}>{bloodPromptReg.fullName}</strong> ({bloodPromptReg.phone}) cần xác nhận <strong>nhóm máu</strong> và <strong>số lượng máu đã hiến (ml)</strong> để hoàn tất <strong>Đã hiến máu</strong>:
             </div>
 
-            <div style={{ fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 6 }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--dm-text-secondary)', marginBottom: 6 }}>
               Nhóm máu thực tế *
             </div>
             <div
@@ -2931,9 +2997,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                     style={{
                       padding: '9px 0',
                       borderRadius: 8,
-                      border: active ? '2px solid #dc2626' : '1px solid #cbd5e1',
-                      background: active ? '#fef2f2' : '#f8fafc',
-                      color: active ? '#dc2626' : '#1e293b',
+                      border: active ? '2px solid #dc2626' : '1px solid var(--dm-border-strong)',
+                      background: active ? 'var(--dm-red-bg)' : 'var(--dm-surface-subtle)',
+                      color: active ? 'var(--dm-red-text)' : 'var(--dm-text-body)',
                       fontWeight: 700,
                       fontSize: 13.5,
                       cursor: 'pointer',
@@ -2946,7 +3012,7 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
             </div>
 
             <div style={{ marginBottom: 16 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 6 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--dm-text-secondary)', marginBottom: 6 }}>
                 Số lượng máu đã hiến (ml) *
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -2960,9 +3026,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                       style={{
                         padding: '6px 10px',
                         borderRadius: 6,
-                        border: active ? '1.5px solid #16a34a' : '1px solid #cbd5e1',
-                        background: active ? '#f0fdf4' : '#ffffff',
-                        color: active ? '#15803d' : '#334155',
+                        border: active ? '1.5px solid #16a34a' : '1px solid var(--dm-border-strong)',
+                        background: active ? 'var(--dm-green-bg)' : 'var(--dm-surface)',
+                        color: active ? 'var(--dm-green-text)' : 'var(--dm-text-secondary)',
                         fontWeight: 600,
                         fontSize: 12.5,
                         cursor: 'pointer',
@@ -2984,9 +3050,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                     flex: 1,
                     padding: '6px 10px',
                     borderRadius: 6,
-                    border: '1px solid #cbd5e1',
+                    border: '1px solid var(--dm-border-strong)',
                     fontSize: 13,
-                    color: '#0f172a',
+                    color: 'var(--dm-text-strong)',
                   }}
                 />
               </div>
@@ -3000,9 +3066,9 @@ export const BloodDonationsView: React.FC<BloodDonationsViewProps> = ({ user }) 
                 style={{
                   padding: '8px 14px',
                   borderRadius: 8,
-                  border: '1px solid #cbd5e1',
-                  background: '#ffffff',
-                  color: '#475569',
+                  border: '1px solid var(--dm-border-strong)',
+                  background: 'var(--dm-surface)',
+                  color: 'var(--dm-text-secondary)',
                   fontWeight: 600,
                   fontSize: 13,
                   cursor: 'pointer',

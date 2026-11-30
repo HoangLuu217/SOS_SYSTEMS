@@ -34,8 +34,18 @@ import {
   createAdminUser,
   updateAdminUser,
   updateUserStatus,
+  deleteAdminUser,
   fetchAdministrativeAreas,
 } from '@/api';
+import {
+  ExcelExportButton,
+  TableBulkActionBar,
+  TableRowCheckbox,
+  TableSelectAllCheckbox,
+  runBulkOperation,
+  useTableSelection,
+} from '@/components/common/TableBulkKit';
+import { exportTableToExcel } from '@/utils/tableExcelExport';
 import {
   VIETNAM_34_PROVINCES_STANDARD,
   fetchVietnamProvincesService,
@@ -44,6 +54,9 @@ import {
 import { AreaPreviewMap, getAreaCoordinates } from './AreaPreviewMap';
 import { toast } from '@/components/common/toast';
 import { useAdministrativeFilter } from '@/hooks/useAdministrativeFilter';
+import { DaNangAreaSelect } from '@/components/common/DaNangAreaSelect';
+import { DetailSheet } from '@/components/common/DetailSheet';
+import { SyncLogoLoader } from '@/components/common/SyncLogoLoader';
 import '@/features/sos/SosRequestsView.css';
 import './AuthoritiesView.css';
 
@@ -233,7 +246,7 @@ const BoundedAreaSelect: React.FC<BoundedAreaSelectProps> = ({
           opacity: disabled ? 0.65 : 1,
           borderColor: open ? '#0ea5e9' : undefined,
           boxShadow: open ? '0 0 0 3px rgba(14, 165, 233, 0.14)' : undefined,
-          backgroundColor: '#ffffff',
+          backgroundColor: 'var(--dm-surface)',
         }}
       >
         <span
@@ -241,7 +254,7 @@ const BoundedAreaSelect: React.FC<BoundedAreaSelectProps> = ({
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
-            color: selectedOption ? '#0f172a' : '#64748b',
+            color: selectedOption ? 'var(--dm-text-strong)' : 'var(--dm-text-muted)',
             fontWeight: 500,
           }}
         >
@@ -251,7 +264,7 @@ const BoundedAreaSelect: React.FC<BoundedAreaSelectProps> = ({
           size={15}
           style={{
             flexShrink: 0,
-            color: '#475569',
+            color: 'var(--dm-text-secondary)',
             transform: open ? 'rotate(180deg)' : 'rotate(0deg)',
             transition: 'transform 0.15s ease',
           }}
@@ -271,8 +284,8 @@ const BoundedAreaSelect: React.FC<BoundedAreaSelectProps> = ({
               bottom: menuStyle.bottom !== undefined ? `${menuStyle.bottom}px` : undefined,
               maxHeight: `${menuStyle.maxHeight}px`,
               zIndex: 1000010,
-              backgroundColor: '#ffffff',
-              border: '1px solid #cbd5e1',
+              backgroundColor: 'var(--dm-surface)',
+              border: '1px solid var(--dm-border-strong)',
               borderRadius: '12px',
               boxShadow: '0 14px 36px -6px rgba(15, 23, 42, 0.22), 0 4px 12px -2px rgba(15, 23, 42, 0.08)',
               display: 'flex',
@@ -283,15 +296,15 @@ const BoundedAreaSelect: React.FC<BoundedAreaSelectProps> = ({
             <div
               style={{
                 padding: '10px 12px',
-                borderBottom: '1px solid #e2e8f0',
-                backgroundColor: '#f8fafc',
+                borderBottom: '1px solid var(--dm-border)',
+                backgroundColor: 'var(--dm-surface-subtle)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
                 flexShrink: 0,
               }}
             >
-              <Search size={15} style={{ color: '#64748b', flexShrink: 0 }} />
+              <Search size={15} style={{ color: 'var(--dm-text-muted)', flexShrink: 0 }} />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -304,13 +317,13 @@ const BoundedAreaSelect: React.FC<BoundedAreaSelectProps> = ({
                   outline: 'none',
                   background: 'transparent',
                   fontSize: '13.5px',
-                  color: '#0f172a',
+                  color: 'var(--dm-text-strong)',
                 }}
               />
               <span
                 style={{
                   fontSize: '11.5px',
-                  color: '#64748b',
+                  color: 'var(--dm-text-muted)',
                   whiteSpace: 'nowrap',
                   flexShrink: 0,
                 }}
@@ -324,7 +337,7 @@ const BoundedAreaSelect: React.FC<BoundedAreaSelectProps> = ({
                   style={{
                     border: 'none',
                     background: 'transparent',
-                    color: '#94a3b8',
+                    color: 'var(--dm-text-muted)',
                     cursor: 'pointer',
                     padding: 0,
                     display: 'flex',
@@ -348,7 +361,7 @@ const BoundedAreaSelect: React.FC<BoundedAreaSelectProps> = ({
                   style={{
                     padding: '18px 12px',
                     fontSize: '13px',
-                    color: '#64748b',
+                    color: 'var(--dm-text-muted)',
                     textAlign: 'center',
                   }}
                 >
@@ -374,8 +387,8 @@ const BoundedAreaSelect: React.FC<BoundedAreaSelectProps> = ({
                         padding: '9px 12px',
                         border: 'none',
                         borderRadius: '8px',
-                        backgroundColor: isSelected ? '#eff6ff' : 'transparent',
-                        color: isSelected ? '#0369a1' : '#0f172a',
+                        backgroundColor: isSelected ? 'var(--dm-blue-bg)' : 'transparent',
+                        color: isSelected ? 'var(--dm-blue-text)' : 'var(--dm-text-strong)',
                         cursor: 'pointer',
                         textAlign: 'left',
                         fontSize: '13.5px',
@@ -397,7 +410,7 @@ const BoundedAreaSelect: React.FC<BoundedAreaSelectProps> = ({
                       >
                         {opt.label}
                         {opt.subLabel ? (
-                          <span style={{ color: '#64748b', fontWeight: 400, marginLeft: 4 }}>
+                          <span style={{ color: 'var(--dm-text-muted)', fontWeight: 400, marginLeft: 4 }}>
                             ({opt.subLabel})
                           </span>
                         ) : null}
@@ -417,15 +430,15 @@ const BoundedAreaSelect: React.FC<BoundedAreaSelectProps> = ({
                               fontSize: '11px',
                               padding: '2px 7px',
                               borderRadius: '999px',
-                              backgroundColor: opt.isCurrent ? '#dbeafe' : '#f1f5f9',
-                              color: opt.isCurrent ? '#1d4ed8' : '#475569',
+                              backgroundColor: opt.isCurrent ? 'var(--dm-blue-bg)' : 'var(--dm-surface-muted)',
+                              color: opt.isCurrent ? 'var(--dm-blue-text)' : 'var(--dm-text-secondary)',
                               fontWeight: 600,
                             }}
                           >
                             {opt.badgeText}
                           </span>
                         )}
-                        {isSelected && <Check size={14} style={{ color: '#0284c7' }} />}
+                        {isSelected && <Check size={14} style={{ color: 'var(--dm-blue-text)' }} />}
                       </span>
                     </button>
                   );
@@ -446,7 +459,7 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
   const [authorities, setAuthorities] = useState<any[]>([]);
   const [, setOrgs] = useState<AuthorityOrgItem[]>([]);
   const [, setAreas] = useState<AdministrativeAreaItem[]>(propAreas);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [refreshIndex, setRefreshIndex] = useState(0);
   const refreshData = () => setRefreshIndex((prev) => prev + 1);
   const [vietnamProvinces, setVietnamProvinces] = useState<any[]>(VIETNAM_34_PROVINCES_STANDARD);
@@ -507,6 +520,11 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
     position: '',
     password: '',
   });
+  const [editAuthInitial, setEditAuthInitial] = useState<typeof editAuthForm | null>(null);
+  const isDetailAuthDirty = useMemo(() => {
+    if (!detailAuthority || !isDetailEditing || !editAuthInitial) return false;
+    return JSON.stringify(editAuthForm) !== JSON.stringify(editAuthInitial);
+  }, [detailAuthority, isDetailEditing, editAuthForm, editAuthInitial]);
   const [detailMapState, setDetailMapState] = useState<{
     mapUrl: string;
     latitude: number | null;
@@ -686,12 +704,7 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
     const lat = hasPinned ? a.authority.latitude : parsedFromUrl ? parsedFromUrl.lat : fallback.lat;
     const lng = hasPinned ? a.authority.longitude : parsedFromUrl ? parsedFromUrl.lng : fallback.lng;
 
-    setDetailAuthority(a);
-    setDetailTab('overview');
-    setIsDetailEditing(startEditing);
-    setEditAuthError(null);
-    setEditAuthSuccess(null);
-    setEditAuthForm({
+    const nextEditForm = {
       fullName: a.fullName || '',
       phone: a.phone || '',
       email: a.email || '',
@@ -701,7 +714,14 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
       department: officerDept,
       position: a.authority?.position || 'Chỉ Huy Trực Ban Tác Chiến',
       password: '',
-    });
+    };
+    setDetailAuthority(a);
+    setDetailTab('overview');
+    setIsDetailEditing(startEditing);
+    setEditAuthError(null);
+    setEditAuthSuccess(null);
+    setEditAuthForm(nextEditForm);
+    setEditAuthInitial(nextEditForm);
     setDetailMapState({
       mapUrl: a.authority?.mapUrl || (hasPinned || parsedFromUrl ? `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}` : ''),
       latitude: lat,
@@ -710,9 +730,13 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
     });
   };
 
-  const handleEditAuthoritySubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleEditAuthoritySubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!detailAuthority) return;
+    if (!editAuthForm.fullName.trim() || !editAuthForm.phone.trim() || !editAuthForm.email.trim()) {
+      setEditAuthError('Vui lòng nhập đầy đủ Họ và tên, Số điện thoại và Email công vụ.');
+      return;
+    }
     setEditAuthSubmitting(true);
     setEditAuthError(null);
     setEditAuthSuccess(null);
@@ -750,7 +774,19 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
             ...payload.authority,
           },
         };
+        const savedSnapshot = {
+          ...editAuthForm,
+          fullName: payload.fullName,
+          phone: payload.phone,
+          email: payload.email,
+          areaName: finalAreaName,
+          department: payload.authority.department,
+          position: payload.authority.position,
+          password: '',
+        };
         setDetailAuthority(updatedOfficer);
+        setEditAuthForm(savedSnapshot);
+        setEditAuthInitial(savedSnapshot);
         setIsDetailEditing(false);
         setEditAuthSuccess(`Đã cập nhật thông tin cho cán bộ ${payload.fullName}!`);
         toast.success(`Đã cập nhật thông tin cho cán bộ ${payload.fullName}`, 'Cập nhật thành công');
@@ -847,6 +883,76 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
     });
   }, [authorities, authStatusFilter, authAreaFilter, areaFilterWards, normalizeUnitKey, authSearchQuery]);
 
+  const authoritySelection = useTableSelection(filteredAuthorities.map((a) => a._id));
+
+  const handleExportAuthoritiesExcel = (onlySelected = false) => {
+    const targetRows = onlySelected
+      ? filteredAuthorities.filter((a) => authoritySelection.selectedIds.has(a._id))
+      : filteredAuthorities;
+    if (targetRows.length === 0) {
+      toast.warning('Không có dữ liệu cán bộ để xuất Excel.');
+      return;
+    }
+    exportTableToExcel({
+      title: 'DANH SÁCH CÁN BỘ ĐỊA PHƯƠNG & CHỈ HUY TRỰC BAN',
+      subtitle: onlySelected
+        ? `Xuất ${targetRows.length} cán bộ đã chọn`
+        : `Tổng hợp ${targetRows.length} tài khoản cán bộ địa phương`,
+      sheetName: 'Can bo dia phuong',
+      fileNamePrefix: 'Danh_sach_can_bo',
+      columns: [
+        { header: 'STT', width: 6, align: 'center' },
+        { header: 'Họ và tên', width: 26 },
+        { header: 'Số điện thoại', width: 16, align: 'center' },
+        { header: 'Email', width: 28 },
+        { header: 'Khu vực phụ trách', width: 26 },
+        { header: 'Đơn vị / Cơ quan', width: 32 },
+        { header: 'Trạng thái', width: 15, align: 'center' },
+      ],
+      rows: targetRows.map((a, idx) => [
+        idx + 1,
+        a.fullName || '—',
+        a.phone || '--',
+        a.email || '--',
+        a.authority?.areaName || a.authority?.areaId || 'Địa bàn phụ trách',
+        a.authority?.department || 'Ban chỉ huy PCTT',
+        a.status === 'ACTIVE' ? 'Hoạt động' : 'Tạm khóa',
+      ]),
+    });
+    toast.success(`Đã xuất Excel ${targetRows.length} cán bộ địa phương.`);
+  };
+
+  const handleBulkSuspendAuthorities = async () => {
+    const ids = Array.from(authoritySelection.selectedIds);
+    const { succeeded, failed } = await runBulkOperation(ids, (id) =>
+      updateUserStatus(id, 'INACTIVE')
+    );
+    if (succeeded.length > 0) {
+      toast.success(`Đã khóa ${succeeded.length} tài khoản cán bộ.`);
+    }
+    if (failed.length > 0) {
+      toast.error(`Không thể khóa ${failed.length} tài khoản: ${failed[0].error}`);
+    }
+    authoritySelection.clearSelection();
+    refreshData();
+  };
+
+  const handleBulkDeleteAuthorities = async () => {
+    const ids = Array.from(authoritySelection.selectedIds);
+    const { succeeded, failed } = await runBulkOperation(ids, (id) => deleteAdminUser(id));
+    if (succeeded.length > 0) {
+      if (detailAuthority && succeeded.includes(detailAuthority._id)) {
+        setDetailAuthority(null);
+      }
+      toast.success(`Đã xóa ${succeeded.length} tài khoản cán bộ.`);
+    }
+    if (failed.length > 0) {
+      toast.error(`Không thể xóa ${failed.length} tài khoản: ${failed[0].error}`);
+    }
+    authoritySelection.clearSelection();
+    refreshData();
+  };
+
   return (
     <div className="authorities-executive-container">
       {/* Main Table Card */}
@@ -878,23 +984,13 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <select
-              className="authority-area-filter-select"
+            <DaNangAreaSelect
+              wards={areaFilterWards}
+              loading={areaFilterWardsLoading}
               value={authAreaFilter}
-              onChange={(e) => setAuthAreaFilter(e.target.value)}
-              title="Lọc cán bộ theo xã / phường / đặc khu"
-            >
-              <option value="ALL">
-                {areaFilterWardsLoading
-                  ? '📍 Đang tải địa bàn Đà Nẵng...'
-                  : `📍 Tất cả địa bàn Đà Nẵng (${areaFilterWards.length})`}
-              </option>
-              {areaFilterWards.map((ward) => (
-                <option key={ward.id || ward.code} value={ward.id}>
-                  {ward.name}
-                </option>
-              ))}
-            </select>
+              onChange={setAuthAreaFilter}
+              title="Lọc cán bộ theo địa bàn Đà Nẵng"
+            />
 
             <div className="executive-search-input-wrap">
               <Search size={16} className="search-icon" />
@@ -915,6 +1011,12 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                 </button>
               )}
             </div>
+
+            <ExcelExportButton
+              onClick={() => handleExportAuthoritiesExcel(false)}
+              disabled={filteredAuthorities.length === 0}
+              title="Xuất danh sách cán bộ địa phương ra Excel (.xlsx)"
+            />
 
             <button
               type="button"
@@ -937,11 +1039,35 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
           </div>
         </div>
 
+        {/* Bulk Action Bar */}
+        <TableBulkActionBar
+          selectedCount={authoritySelection.selectedCount}
+          totalFilteredCount={filteredAuthorities.length}
+          unitLabel="cán bộ"
+          onSelectAllFiltered={authoritySelection.selectAllFiltered}
+          onClearSelection={authoritySelection.clearSelection}
+          onExportSelected={() => handleExportAuthoritiesExcel(true)}
+          onCloseSelected={handleBulkSuspendAuthorities}
+          closeLabel="Khóa đã chọn"
+          closeConfirmTitle={`Khóa ${authoritySelection.selectedCount} tài khoản cán bộ?`}
+          closeConfirmDesc="Các tài khoản cán bộ đã chọn sẽ bị tạm khóa và không thể đăng nhập điều phối."
+          onDeleteSelected={handleBulkDeleteAuthorities}
+          deleteLabel="Xóa đã chọn"
+        />
+
         {/* Content Table */}
         <div className="executive-table-wrapper">
           <table className="executive-table">
             <thead>
               <tr>
+                <th className="sos-checkbox-col">
+                  <TableSelectAllCheckbox
+                    checked={authoritySelection.allVisibleSelected}
+                    indeterminate={authoritySelection.someVisibleSelected}
+                    disabled={filteredAuthorities.length === 0}
+                    onChange={authoritySelection.toggleSelectVisible}
+                  />
+                </th>
                 <th style={{ width: '19%' }}>Cán bộ chỉ huy</th>
                 <th style={{ width: '18%' }}>Số điện thoại / Email</th>
                 <th style={{ width: '24%' }}>Khu vực phụ trách (Địa bàn)</th>
@@ -953,16 +1079,13 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--sos-text-secondary)' }}>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, justifyContent: 'center' }}>
-                      <Loader2 size={16} className="executive-spin" />
-                      <span>Đang tải danh sách cán bộ...</span>
-                    </div>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: '16px 20px' }}>
+                    <SyncLogoLoader size="md" message="Đang tải danh sách cán bộ..." />
                   </td>
                 </tr>
               ) : filteredAuthorities.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--sos-text-secondary)' }}>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--sos-text-secondary)' }}>
                     {authorities.length === 0
                       ? 'Chưa có tài khoản cán bộ địa phương nào. Nhấn "+ Tạo Tài Khoản Cán Bộ" để tạo mới!'
                       : 'Không tìm thấy cán bộ nào phù hợp với bộ lọc tìm kiếm.'}
@@ -975,6 +1098,13 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
 
                   return (
                     <tr key={a._id}>
+                      <td className="sos-checkbox-col" onClick={(e) => e.stopPropagation()}>
+                        <TableRowCheckbox
+                          checked={authoritySelection.isSelected(a._id)}
+                          onChange={() => authoritySelection.toggleRow(a._id)}
+                          ariaLabel={`Chọn cán bộ ${a.fullName}`}
+                        />
+                      </td>
                       {/* Cán bộ chỉ huy */}
                       <td>
                         <div>
@@ -1070,71 +1200,121 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
         </div>
       </div>
 
-      {/* SLIDE-OVER DRAWER: XEM CHI TIẾT & CHỈNH SỬA CÁN BỘ + BẢN ĐỒ (Chuẩn design.md) */}
-      {detailAuthority &&
-        createPortal(
-          <div className="auth-drawer-backdrop" onClick={() => setDetailAuthority(null)}>
-            <div className="auth-drawer-panel" onClick={(e) => e.stopPropagation()}>
-              {/* Header */}
-              <div className="auth-drawer-header">
-                <div className="auth-drawer-header-top">
-                  <div className="auth-drawer-title-group">
-                    <div className="auth-drawer-icon">
-                      <ShieldCheck size={20} />
-                    </div>
-                    <div style={{ minWidth: 0 }}>
-                      <div className="auth-drawer-title-row">
-                        <h3 className="auth-drawer-title">{detailAuthority.fullName}</h3>
-                        <span
-                          className={`officer-status-badge ${detailAuthority.status === 'ACTIVE' ? 'active' : 'inactive'}`}
-                          style={{ cursor: 'default' }}
-                        >
-                          <span className="officer-status-dot" />
-                          <span>{detailAuthority.status === 'ACTIVE' ? 'Đang hoạt động' : 'Tạm khóa'}</span>
-                        </span>
-                      </div>
-                      <p className="auth-drawer-subtitle">
-                        {detailAuthority.authority?.department || 'Ban Chỉ Huy PCTT & TKCN'} •{' '}
-                        {detailAuthority.authority?.areaName || 'Chưa gán địa bàn'}
-                      </p>
-                    </div>
-                  </div>
+      {/* SLIDE-OVER DRAWER: XEM CHI TIẾT & CHỈNH SỬA CÁN BỘ + BẢN ĐỒ (Chronicle DetailSheet) */}
+      <DetailSheet
+        open={Boolean(detailAuthority)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDetailAuthority(null);
+            setIsDetailEditing(false);
+          }
+        }}
+        size="xl"
+        icon={<ShieldCheck className="size-4" />}
+        title={detailAuthority?.fullName || ''}
+        saveBar={
+          detailAuthority && detailTab === 'overview' && isDetailEditing
+            ? {
+                dirty: isDetailAuthDirty,
+                saving: editAuthSubmitting,
+                onSave: () => handleEditAuthoritySubmit(),
+                onDiscard: () => {
+                  if (editAuthInitial) setEditAuthForm(editAuthInitial);
+                  setEditAuthError(null);
+                },
+                saveLabel: 'Lưu cán bộ',
+              }
+            : undefined
+        }
+        badges={
+          detailAuthority && (
+            <span
+              className={`officer-status-badge ${detailAuthority.status === 'ACTIVE' ? 'active' : 'inactive'}`}
+              style={{ cursor: 'default' }}
+            >
+              <span className="officer-status-dot" />
+              <span>{detailAuthority.status === 'ACTIVE' ? 'Đang hoạt động' : 'Tạm khóa'}</span>
+            </span>
+          )
+        }
+        description={
+          detailAuthority
+            ? `${detailAuthority.authority?.department || 'Ban Chỉ Huy PCTT & TKCN'} • ${detailAuthority.authority?.areaName || 'Chưa gán địa bàn'}`
+            : undefined
+        }
+        headerExtra={
+          detailAuthority && (
+            <div className="auth-drawer-tabs" style={{ padding: '0 20px', margin: 0 }}>
+              <button
+                type="button"
+                className={`auth-drawer-tab ${detailTab === 'overview' ? 'active' : ''}`}
+                onClick={() => setDetailTab('overview')}
+              >
+                <Info size={14} />
+                <span>Tổng quan</span>
+              </button>
+              <button
+                type="button"
+                className={`auth-drawer-tab ${detailTab === 'map' ? 'active' : ''}`}
+                onClick={() => {
+                  setDetailTab('map');
+                  setIsDetailEditing(false);
+                }}
+              >
+                <MapPin size={14} />
+                <span>Bản đồ &amp; Vị trí Ủy ban</span>
+              </button>
+            </div>
+          )
+        }
+        footer={
+          detailAuthority && (
+            <>
+              <span className="auth-drawer-footer-meta">
+                Mã cán bộ: {detailAuthority._id}
+              </span>
+              <div className="auth-drawer-footer-actions">
+                <button
+                  type="button"
+                  className={
+                    detailAuthority.status === 'ACTIVE'
+                      ? 'sos-btn sos-btn--outline-danger sos-btn--md'
+                      : 'sos-btn sos-btn--soft-success sos-btn--md'
+                  }
+                  onClick={async () => {
+                    await handleQuickToggleAuthStatus(detailAuthority);
+                    setDetailAuthority((prev: any) =>
+                      prev ? { ...prev, status: prev.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' } : null
+                    );
+                  }}
+                >
+                  {detailAuthority.status === 'ACTIVE' ? <Lock size={14} /> : <Unlock size={14} />}
+                  <span>{detailAuthority.status === 'ACTIVE' ? 'Khóa tài khoản' : 'Mở khóa'}</span>
+                </button>
+                {detailTab === 'overview' && !isDetailEditing && (
                   <button
                     type="button"
-                    className="auth-drawer-close-btn"
-                    onClick={() => setDetailAuthority(null)}
-                    aria-label="Đóng chi tiết"
+                    className="sos-btn sos-btn--outline sos-btn--md"
+                    onClick={() => setIsDetailEditing(true)}
                   >
-                    <X size={18} />
+                    <Edit size={14} />
+                    <span>Chỉnh sửa</span>
                   </button>
-                </div>
-
-                {/* Tabs */}
-                <div className="auth-drawer-tabs">
-                  <button
-                    type="button"
-                    className={`auth-drawer-tab ${detailTab === 'overview' ? 'active' : ''}`}
-                    onClick={() => setDetailTab('overview')}
-                  >
-                    <Info size={14} />
-                    <span>Tổng quan</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`auth-drawer-tab ${detailTab === 'map' ? 'active' : ''}`}
-                    onClick={() => {
-                      setDetailTab('map');
-                      setIsDetailEditing(false);
-                    }}
-                  >
-                    <MapPin size={14} />
-                    <span>Bản đồ &amp; Vị trí Ủy ban</span>
-                  </button>
-                </div>
+                )}
+                <button
+                  type="button"
+                  className="sos-btn sos-btn--primary sos-btn--md"
+                  onClick={() => setDetailAuthority(null)}
+                >
+                  <span>Đóng</span>
+                </button>
               </div>
-
-              {/* Body */}
-              <div className="auth-drawer-body">
+            </>
+          )
+        }
+      >
+        {detailAuthority && (
+          <div className="auth-drawer-body">
                 {detailTab === 'overview' ? (
                   <>
                     {/* Top 4 Summary Cards */}
@@ -1182,7 +1362,7 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                             border: 'none',
                             padding: 0,
                             textAlign: 'left',
-                            color: '#0284c7',
+                            color: 'var(--dm-blue-text)',
                             fontSize: '11.5px',
                             fontWeight: 600,
                             cursor: 'pointer',
@@ -1217,8 +1397,12 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                           <button
                             type="button"
                             className="auth-drawer-inline-edit-btn"
-                            style={{ color: '#64748b' }}
-                            onClick={() => setIsDetailEditing(false)}
+                            style={{ color: 'var(--dm-text-muted)' }}
+                            onClick={() => {
+                              if (editAuthInitial) setEditAuthForm(editAuthInitial);
+                              setEditAuthError(null);
+                              setIsDetailEditing(false);
+                            }}
                           >
                             <X size={13} />
                             <span>Hủy chỉnh sửa</span>
@@ -1229,9 +1413,9 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                       {editAuthError && (
                         <div
                           style={{
-                            backgroundColor: '#fee2e2',
-                            border: '1px solid #fca5a5',
-                            color: '#b91c1c',
+                            backgroundColor: 'var(--dm-red-bg)',
+                            border: '1px solid var(--dm-red-border)',
+                            color: 'var(--dm-red-text)',
                             padding: '10px 14px',
                             borderRadius: '8px',
                             fontSize: '13px',
@@ -1245,9 +1429,9 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                       {editAuthSuccess && (
                         <div
                           style={{
-                            backgroundColor: '#dcfce7',
-                            border: '1px solid #86efac',
-                            color: '#15803d',
+                            backgroundColor: 'var(--dm-green-bg)',
+                            border: '1px solid var(--dm-green-border)',
+                            color: 'var(--dm-green-text)',
                             padding: '10px 14px',
                             borderRadius: '8px',
                             fontSize: '13px',
@@ -1296,14 +1480,14 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                               {detailMapState.officeAddress ? (
                                 <span>{detailMapState.officeAddress} </span>
                               ) : (
-                                <span style={{ color: '#64748b', fontWeight: 500 }}>Chưa cập nhật </span>
+                                <span style={{ color: 'var(--dm-text-muted)', fontWeight: 500 }}>Chưa cập nhật </span>
                               )}
                               {detailMapState.mapUrl && (
                                 <a
                                   href={detailMapState.mapUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  style={{ color: '#0284c7', textDecoration: 'none', marginLeft: 6, display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                                  style={{ color: 'var(--dm-blue-text)', textDecoration: 'none', marginLeft: 6, display: 'inline-flex', alignItems: 'center', gap: 3 }}
                                 >
                                   <span>Mở Maps</span>
                                   <ExternalLink size={12} />
@@ -1449,7 +1633,7 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                                   transform: 'translateY(-50%)',
                                   background: 'none',
                                   border: 'none',
-                                  color: '#0284c7',
+                                  color: 'var(--dm-blue-text)',
                                   cursor: 'pointer',
                                   padding: 4,
                                 }}
@@ -1458,33 +1642,6 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                                 <RefreshCw size={14} />
                               </button>
                             </div>
-                          </div>
-
-                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
-                            <button
-                              type="button"
-                              className="sos-btn sos-btn--outline sos-btn--md"
-                              onClick={() => setIsDetailEditing(false)}
-                            >
-                              Hủy
-                            </button>
-                            <button
-                              type="submit"
-                              disabled={editAuthSubmitting}
-                              className="sos-btn sos-btn--primary sos-btn--md"
-                            >
-                              {editAuthSubmitting ? (
-                                <>
-                                  <Loader2 size={15} className="animate-spin" />
-                                  <span>Đang lưu...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Check size={15} />
-                                  <span>Lưu thay đổi</span>
-                                </>
-                              )}
-                            </button>
                           </div>
                         </form>
                       )}
@@ -1515,53 +1672,8 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                   </div>
                 )}
               </div>
-
-              {/* Footer */}
-              <div className="auth-drawer-footer">
-                <span className="auth-drawer-footer-meta">
-                  Mã cán bộ: {detailAuthority._id}
-                </span>
-                <div className="auth-drawer-footer-actions">
-                  <button
-                    type="button"
-                    className={
-                      detailAuthority.status === 'ACTIVE'
-                        ? 'sos-btn sos-btn--outline-danger sos-btn--md'
-                        : 'sos-btn sos-btn--soft-success sos-btn--md'
-                    }
-                    onClick={async () => {
-                      await handleQuickToggleAuthStatus(detailAuthority);
-                      setDetailAuthority((prev: any) =>
-                        prev ? { ...prev, status: prev.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' } : null
-                      );
-                    }}
-                  >
-                    {detailAuthority.status === 'ACTIVE' ? <Lock size={14} /> : <Unlock size={14} />}
-                    <span>{detailAuthority.status === 'ACTIVE' ? 'Khóa tài khoản' : 'Mở khóa'}</span>
-                  </button>
-                  {detailTab === 'overview' && !isDetailEditing && (
-                    <button
-                      type="button"
-                      className="sos-btn sos-btn--outline sos-btn--md"
-                      onClick={() => setIsDetailEditing(true)}
-                    >
-                      <Edit size={14} />
-                      <span>Chỉnh sửa</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="sos-btn sos-btn--primary sos-btn--md"
-                    onClick={() => setDetailAuthority(null)}
-                  >
-                    <span>Đóng</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>,
-          document.body
         )}
+      </DetailSheet>
 
       {/* MODAL: TẠO TÀI KHOẢN CÁN BỘ ĐỊA PHƯƠNG */}
       {showCreateAuthModal && (
@@ -1579,7 +1691,7 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                       </div>
                       <div>
                         <h3 className="executive-modal-title">Tạo Tài Khoản Cán Bộ & Gán Địa Bàn</h3>
-                        <p style={{ margin: 0, fontSize: '12px', color: '#64748b' }}>
+                        <p style={{ margin: 0, fontSize: '12px', color: 'var(--dm-text-muted)' }}>
                           Cấp tài khoản điều hành tác chiến theo địa bàn hành chính tại Thành phố Đà Nẵng
                         </p>
                       </div>
@@ -1596,9 +1708,9 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                   {authSubmitError && (
                     <div
                       style={{
-                        backgroundColor: '#fee2e2',
-                        border: '1px solid #fca5a5',
-                        color: '#b91c1c',
+                        backgroundColor: 'var(--dm-red-bg)',
+                        border: '1px solid var(--dm-red-border)',
+                        color: 'var(--dm-red-text)',
                         padding: '10px 14px',
                         borderRadius: '8px',
                         fontSize: '13px',
@@ -1611,7 +1723,7 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
 
                   <form onSubmit={handleCreateAuthorityUser}>
                     <div className="executive-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                      <div style={{ fontSize: '11.5px', fontWeight: 700, textTransform: 'uppercase', color: '#0284c7', letterSpacing: '0.5px' }}>
+                      <div style={{ fontSize: '11.5px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--dm-blue-text)', letterSpacing: '0.5px' }}>
                         1. Thông Tin Tài Khoản Đăng Nhập
                       </div>
 
@@ -1678,7 +1790,7 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                                 transform: 'translateY(-50%)',
                                 background: 'none',
                                 border: 'none',
-                                color: '#0284c7',
+                                color: 'var(--dm-blue-text)',
                                 cursor: 'pointer',
                                 padding: 4,
                               }}
@@ -1690,14 +1802,14 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                         </div>
                       </div>
 
-                      <div style={{ borderTop: '1px solid #f1f5f9', margin: '4px 0' }} />
+                      <div style={{ borderTop: '1px solid var(--dm-border)', margin: '4px 0' }} />
 
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <div style={{ fontSize: '11.5px', fontWeight: 700, textTransform: 'uppercase', color: '#0284c7', letterSpacing: '0.5px' }}>
+                        <div style={{ fontSize: '11.5px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--dm-blue-text)', letterSpacing: '0.5px' }}>
                           2. Phạm Vi Địa Bàn Quản Lý (TP. Đà Nẵng)
                         </div>
                         {modalSubUnitsLoading && (
-                          <span style={{ fontSize: '11px', color: '#0284c7', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <span style={{ fontSize: '11px', color: 'var(--dm-blue-text)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                             <Loader2 size={12} className="animate-spin" /> Đang nạp xã/phường...
                           </span>
                         )}
@@ -1713,8 +1825,8 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                             readOnly
                             disabled
                             style={{
-                              backgroundColor: '#f8fafc',
-                              color: '#0f172a',
+                              backgroundColor: 'var(--dm-surface-subtle)',
+                              color: 'var(--dm-text-strong)',
                               fontWeight: 600,
                               cursor: 'not-allowed',
                               opacity: 1,
@@ -1814,9 +1926,9 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                   width: 48,
                   height: 48,
                   borderRadius: '50%',
-                  backgroundColor: '#dcfce7',
-                  border: '1px solid #86efac',
-                  color: '#15803d',
+                  backgroundColor: 'var(--dm-green-bg)',
+                  border: '1px solid var(--dm-green-border)',
+                  color: 'var(--dm-green-text)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -1825,17 +1937,17 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                 <CheckCircle2 size={28} />
               </div>
 
-              <h4 style={{ margin: 0, fontSize: '17px', fontWeight: 700, color: '#0f172a' }}>
+              <h4 style={{ margin: 0, fontSize: '17px', fontWeight: 700, color: 'var(--dm-text-strong)' }}>
                 Tạo Tài Khoản Cán Bộ Thành Công!
               </h4>
-              <p style={{ margin: 0, fontSize: '13px', color: '#64748b' }}>
+              <p style={{ margin: 0, fontSize: '13px', color: 'var(--dm-text-muted)' }}>
                 Tài khoản điều phối tác chiến đã được khởi tạo và sẵn sàng bàn giao cho cán bộ.
               </p>
 
               <div
                 style={{
-                  background: '#f8fafc',
-                  border: '1px solid #e2e8f0',
+                  background: 'var(--dm-surface-subtle)',
+                  border: '1px solid var(--dm-border)',
                   borderRadius: 8,
                   padding: 12,
                   width: '100%',
@@ -1904,14 +2016,14 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                 flexDirection: 'column',
               }}
             >
-              <div className="executive-modal-header" style={{ padding: '14px 22px', borderBottom: '1px solid #e2e8f0', flexShrink: 0 }}>
+              <div className="executive-modal-header" style={{ padding: '14px 22px', borderBottom: '1px solid var(--dm-border)', flexShrink: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   <div className="metric-icon-box blue" style={{ width: 36, height: 36, borderRadius: 10 }}>
                     <MapIcon size={18} />
                   </div>
                   <div>
                     <h4 className="executive-modal-title" style={{ fontSize: '15px', fontWeight: 800 }}>Bản Đồ Địa Bàn Phụ Trách</h4>
-                    <p style={{ margin: 0, fontSize: '12px', color: '#64748b', marginTop: 1 }}>
+                    <p style={{ margin: 0, fontSize: '12px', color: 'var(--dm-text-muted)', marginTop: 1 }}>
                       {officerArea}
                     </p>
                   </div>
@@ -1949,7 +2061,7 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                     height: '100%',
                     borderRadius: 12,
                     overflow: 'hidden',
-                    border: '1px solid #cbd5e1',
+                    border: '1px solid var(--dm-border-strong)',
                     position: 'relative',
                   }}
                 >
@@ -1980,9 +2092,9 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                   {/* Hộp trên: Avatar, Tên, Chức vụ & Trạng thái */}
                   <div
                     style={{
-                      background: '#ffffff',
+                      background: 'var(--dm-surface)',
                       borderRadius: 12,
-                      border: '1px solid #e2e8f0',
+                      border: '1px solid var(--dm-border)',
                       padding: '12px 16px',
                       boxShadow: '0 1px 4px rgba(0, 0, 0, 0.04)',
                       display: 'flex',
@@ -2002,8 +2114,8 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                           fontSize: '17px',
                           fontWeight: 800,
                           background: 'linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%)',
-                          border: '1.5px solid #7dd3fc',
-                          color: '#0369a1',
+                          border: '1.5px solid var(--dm-blue-border)',
+                          color: 'var(--dm-blue-text)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -2014,30 +2126,30 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                       </div>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <span style={{ fontWeight: 800, color: '#0f172a', fontSize: '15px', letterSpacing: '-0.2px' }}>
+                          <span style={{ fontWeight: 800, color: 'var(--dm-text-strong)', fontSize: '15px', letterSpacing: '-0.2px' }}>
                             {selectedMapOfficer.fullName}
                           </span>
                           <span
                             style={{
                               fontSize: '10.5px',
                               fontWeight: 700,
-                              background: '#f0f9ff',
-                              color: '#0284c7',
+                              background: 'var(--dm-blue-bg)',
+                              color: 'var(--dm-blue-text)',
                               padding: '2px 7px',
                               borderRadius: 5,
-                              border: '1px solid #bae6fd',
+                              border: '1px solid var(--dm-blue-border)',
                               whiteSpace: 'nowrap',
                             }}
                           >
                             {selectedMapOfficer.role === 'LOCAL_AUTHORITY' ? 'Chỉ huy địa phương' : (selectedMapOfficer.role || 'Cán bộ PCTT')}
                           </span>
                         </div>
-                        <div style={{ fontSize: '12px', color: '#64748b', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <div style={{ fontSize: '12px', color: 'var(--dm-text-muted)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6 }}>
                           <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {selectedMapOfficer.authority?.department || 'Ban Chỉ Huy PCTT & TKCN'}
                           </span>
                           <span>•</span>
-                          <span style={{ fontWeight: 600, color: '#334155', flexShrink: 0 }}>{selectedMapOfficer.phone || '--'}</span>
+                          <span style={{ fontWeight: 600, color: 'var(--dm-text-secondary)', flexShrink: 0 }}>{selectedMapOfficer.phone || '--'}</span>
                         </div>
                       </div>
                     </div>
@@ -2051,9 +2163,9 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                         borderRadius: 20,
                         fontSize: '11px',
                         fontWeight: 700,
-                        background: isOfficerActive ? '#f0fdf4' : '#f8fafc',
-                        color: isOfficerActive ? '#15803d' : '#64748b',
-                        border: `1px solid ${isOfficerActive ? '#bbf7d0' : '#e2e8f0'}`,
+                        background: isOfficerActive ? 'var(--dm-green-bg)' : 'var(--dm-surface-subtle)',
+                        color: isOfficerActive ? 'var(--dm-green-text)' : 'var(--dm-text-muted)',
+                        border: `1px solid ${isOfficerActive ? 'var(--dm-green-border)' : 'var(--dm-border)'}`,
                         whiteSpace: 'nowrap',
                         flexShrink: 0,
                       }}
@@ -2085,10 +2197,10 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                     {/* Thẻ 1: Liên hệ trực ban */}
                     <div
                       style={{
-                        background: '#f8fafc',
+                        background: 'var(--dm-surface-subtle)',
                         padding: '10px 12px',
                         borderRadius: 10,
-                        border: '1px solid #e2e8f0',
+                        border: '1px solid var(--dm-border)',
                         display: 'flex',
                         flexDirection: 'column',
                         justifyContent: 'center',
@@ -2096,11 +2208,11 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                         minWidth: 0,
                       }}
                     >
-                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: 'var(--dm-text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                         Liên hệ trực ban
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '12.5px', color: '#0f172a', fontWeight: 700 }}>
-                        <div style={{ width: 20, height: 20, borderRadius: 5, background: '#e0f2fe', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '12.5px', color: 'var(--dm-text-strong)', fontWeight: 700 }}>
+                        <div style={{ width: 20, height: 20, borderRadius: 5, background: 'var(--dm-blue-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                           <Phone size={11} color="#0284c7" />
                         </div>
                         <a href={`tel:${selectedMapOfficer.phone}`} style={{ color: 'inherit', textDecoration: 'none' }}>
@@ -2113,18 +2225,18 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                           alignItems: 'center',
                           gap: 7,
                           fontSize: '11.5px',
-                          color: '#334155',
+                          color: 'var(--dm-text-secondary)',
                           overflow: 'hidden',
                         }}
                         title={selectedMapOfficer.email}
                       >
-                        <div style={{ width: 20, height: 20, borderRadius: 5, background: '#e0f2fe', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <div style={{ width: 20, height: 20, borderRadius: 5, background: 'var(--dm-blue-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                           <Mail size={11} color="#0284c7" />
                         </div>
                         <a
                           href={`mailto:${selectedMapOfficer.email}`}
                           style={{
-                            color: '#0284c7',
+                            color: 'var(--dm-blue-text)',
                             textDecoration: 'none',
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
@@ -2140,10 +2252,10 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                     {/* Thẻ 2: Cơ quan & Chức vụ */}
                     <div
                       style={{
-                        background: '#f8fafc',
+                        background: 'var(--dm-surface-subtle)',
                         padding: '10px 12px',
                         borderRadius: 10,
-                        border: '1px solid #e2e8f0',
+                        border: '1px solid var(--dm-border)',
                         display: 'flex',
                         flexDirection: 'column',
                         justifyContent: 'center',
@@ -2151,19 +2263,19 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                         minWidth: 0,
                       }}
                     >
-                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: 'var(--dm-text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                         Cơ quan & Chức vụ
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '12.5px', color: '#0f172a', fontWeight: 700, minWidth: 0 }}>
-                        <div style={{ width: 20, height: 20, borderRadius: 5, background: '#fef3c7', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '12.5px', color: 'var(--dm-text-strong)', fontWeight: 700, minWidth: 0 }}>
+                        <div style={{ width: 20, height: 20, borderRadius: 5, background: 'var(--dm-amber-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                           <Building2 size={11} color="#d97706" />
                         </div>
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }} title={selectedMapOfficer.authority?.organizationName || 'UBND / BCH PCTT'}>
                           {selectedMapOfficer.authority?.organizationName || 'UBND / BCH PCTT'}
                         </span>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '11.5px', color: '#475569', minWidth: 0 }}>
-                        <div style={{ width: 20, height: 20, borderRadius: 5, background: '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '11.5px', color: 'var(--dm-text-secondary)', minWidth: 0 }}>
+                        <div style={{ width: 20, height: 20, borderRadius: 5, background: 'var(--dm-surface-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                           <Briefcase size={11} color="#64748b" />
                         </div>
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
@@ -2175,10 +2287,10 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                     {/* Thẻ 3: Địa bàn phụ trách */}
                     <div
                       style={{
-                        background: '#f8fafc',
+                        background: 'var(--dm-surface-subtle)',
                         padding: '10px 12px',
                         borderRadius: 10,
-                        border: '1px solid #e2e8f0',
+                        border: '1px solid var(--dm-border)',
                         display: 'flex',
                         flexDirection: 'column',
                         justifyContent: 'center',
@@ -2186,20 +2298,20 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                         minWidth: 0,
                       }}
                     >
-                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: 'var(--dm-text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                         Địa bàn phụ trách
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '12.5px', color: '#0369a1', fontWeight: 700 }}>
-                        <div style={{ width: 20, height: 20, borderRadius: 5, background: '#e0f2fe', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '12.5px', color: 'var(--dm-blue-text)', fontWeight: 700 }}>
+                        <div style={{ width: 20, height: 20, borderRadius: 5, background: 'var(--dm-blue-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                           <MapPin size={11} color="#0284c7" />
                         </div>
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={officerArea}>
                           {officerArea}
                         </span>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 7, fontSize: '11px', color: '#64748b' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 7, fontSize: '11px', color: 'var(--dm-text-muted)' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                          <div style={{ width: 20, height: 20, borderRadius: 5, background: '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                          <div style={{ width: 20, height: 20, borderRadius: 5, background: 'var(--dm-surface-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                             <Navigation size={11} color="#64748b" />
                           </div>
                           <span
@@ -2220,7 +2332,7 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: 4,
-                              color: '#2563eb',
+                              color: 'var(--dm-blue-text)',
                               fontWeight: 700,
                               textDecoration: 'none',
                               whiteSpace: 'nowrap',
@@ -2237,10 +2349,10 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                     {/* Thẻ 4: Hệ thống & Cấp phép */}
                     <div
                       style={{
-                        background: '#f8fafc',
+                        background: 'var(--dm-surface-subtle)',
                         padding: '10px 12px',
                         borderRadius: 10,
-                        border: '1px solid #e2e8f0',
+                        border: '1px solid var(--dm-border)',
                         display: 'flex',
                         flexDirection: 'column',
                         justifyContent: 'center',
@@ -2248,17 +2360,17 @@ export const AuthoritiesView: React.FC<AuthoritiesViewProps> = ({
                         minWidth: 0,
                       }}
                     >
-                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: 'var(--dm-text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                         Hệ thống & Cấp phép
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '12.5px', color: '#0f172a', fontWeight: 700 }}>
-                        <div style={{ width: 20, height: 20, borderRadius: 5, background: '#dcfce7', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '12.5px', color: 'var(--dm-text-strong)', fontWeight: 700 }}>
+                        <div style={{ width: 20, height: 20, borderRadius: 5, background: 'var(--dm-green-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                           <ShieldCheck size={11} color="#16a34a" />
                         </div>
                         <span>Mã CB: #{selectedMapOfficer._id ? selectedMapOfficer._id.slice(-6).toUpperCase() : '--'}</span>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '11px', color: '#64748b' }}>
-                        <div style={{ width: 20, height: 20, borderRadius: 5, background: '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '11px', color: 'var(--dm-text-muted)' }}>
+                        <div style={{ width: 20, height: 20, borderRadius: 5, background: 'var(--dm-surface-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                           <Calendar size={11} color="#64748b" />
                         </div>
                         <span>Ngày tạo: {selectedMapOfficer.createdAt ? new Date(selectedMapOfficer.createdAt).toLocaleDateString('vi-VN') : 'Hệ thống'}</span>

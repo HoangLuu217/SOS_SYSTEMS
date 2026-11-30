@@ -13,7 +13,6 @@ import {
   PlusCircle,
   FileCheck,
   Check,
-  CreditCard,
   Sailboat,
   Bike,
   ShieldCheck,
@@ -56,6 +55,19 @@ import { domainDService } from '@/services/domainDService';
 import { getRolePrefix } from '@/services/appRouter';
 import { toast } from '@/components/common/toast';
 import { SearchableSelect } from '@/components/common/SearchableSelect';
+import { DaNangAreaSelect } from '@/components/common/DaNangAreaSelect';
+import { UserDetailSheet, UserFullPageDetail } from '@/components/common/UserDetailSheet';
+import { DetailSheet } from '@/components/common/DetailSheet';
+import { SyncLogoLoader } from '@/components/common/SyncLogoLoader';
+import {
+  ExcelExportButton,
+  TableBulkActionBar,
+  TableRowCheckbox,
+  TableSelectAllCheckbox,
+  runBulkOperation,
+  useTableSelection,
+} from '@/components/common/TableBulkKit';
+import { exportTableToExcel } from '@/utils/tableExcelExport';
 import { useAdministrativeFilter } from '@/hooks/useAdministrativeFilter';
 import {
   onRescuerApplicationSubmitted,
@@ -272,7 +284,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
   const [rawTeams, setRawTeams] = useState<RescueTeamItem[]>([]);
   const [allSystemTeams, setAllSystemTeams] = useState<RescueTeamItem[]>([]);
   const [rescuers, setRescuers] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [specFilter, setSpecFilter] = useState<string>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
@@ -281,11 +293,11 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
 
   // Modal & Drawer State
   const [selectedTeamDetail, setSelectedTeamDetail] = useState<EnrichedRescueTeam | null>(null);
-  const [isDrawerClosing, setIsDrawerClosing] = useState(false);
   const [detailActiveTab, setDetailActiveTab] = useState<'overview' | 'members' | 'vehicles' | 'equipment' | 'missions' | 'history'>('overview');
   const [missionFilter, setMissionFilter] = useState<'ALL' | 'COMPLETED' | 'CANCELLED'>('ALL');
   const [expandedMissionId, setExpandedMissionId] = useState<string | null>(null);
   const [selectedApplicantDetail, setSelectedApplicantDetail] = useState<any | null>(null);
+  const [fullPageApplicantId, setFullPageApplicantId] = useState<string | null>(null);
   const [teamToDelete, setTeamToDelete] = useState<EnrichedRescueTeam | null>(null);
   const [isCreateTeamOpen, setIsCreateTeamOpen] = useState(false);
   const [isJoinRequestsModalOpen, setIsJoinRequestsModalOpen] = useState(false);
@@ -317,7 +329,6 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
   const [actionInProgress, setActionInProgress] = useState<string | null>(null);
 
   const handleOpenTeamDetail = useCallback((team: EnrichedRescueTeam, tab: 'overview' | 'members' | 'vehicles' | 'equipment' | 'missions' | 'history' = 'overview') => {
-    setIsDrawerClosing(false);
     setSelectedTeamDetail(team);
     setDetailActiveTab(tab);
     setMissionFilter('ALL');
@@ -416,7 +427,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
     }
   };
 
-  // Mở modal Chỉnh sửa thông tin đội
+  // Mở form Chỉnh sửa thông tin đội ngay trong DetailSheet
   const handleOpenEditTeamModal = (team: EnrichedRescueTeam) => {
     setEditTeamName(team.name || '');
     setEditTeamSpec(team.specialization || 'WATER_RESCUE');
@@ -427,12 +438,13 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
     setEditTeamPhone(team.leaderPhone || '');
     setEditTeamSector(team.assignedSector || team.description || '');
     setEditTeamHeadquarters(team.headquartersAddress || '');
+    setDetailActiveTab('overview');
     setIsEditTeamModalOpen(true);
   };
 
   // Lưu chỉnh sửa thông tin đội
-  const handleSaveEditTeam = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveEditTeam = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!selectedTeamDetail) return;
     if (!editTeamName.trim()) {
       toast.error('Vui lòng nhập tên đội cứu hộ!', 'Lỗi nhập liệu');
@@ -547,15 +559,10 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
     }
   };
 
-  // Đóng drawer mượt mà kèm hiệu ứng slide out sang phải
+  // Đóng drawer (Chronicle DetailSheet)
   const handleCloseTeamDetail = useCallback(() => {
-    if (isDrawerClosing) return;
-    setIsDrawerClosing(true);
-    setTimeout(() => {
-      setSelectedTeamDetail(null);
-      setIsDrawerClosing(false);
-    }, 260);
-  }, [isDrawerClosing]);
+    setSelectedTeamDetail(null);
+  }, []);
 
   // Điều hướng nhanh sang module Phương tiện & Vật tư (tự động lọc theo đội cứu hộ đang mở)
   const handleNavigateToResources = (tab: 'VEHICLES' | 'SUPPLIES' = 'VEHICLES') => {
@@ -566,17 +573,6 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
     window.history.pushState(null, '', targetUrl);
     window.dispatchEvent(new PopStateEvent('popstate'));
   };
-
-  // Phím Esc để đóng drawer nhanh & mượt
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && selectedTeamDetail && !isDrawerClosing) {
-        handleCloseTeamDetail();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedTeamDetail, isDrawerClosing, handleCloseTeamDetail]);
 
   // Phân quyền: Cán bộ địa phương (Local Authority) vs Admin
   const activeOfficer = domainDService.getActiveOfficer();
@@ -1302,6 +1298,74 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
     return filteredTeams.slice(start, start + pageSize);
   }, [filteredTeams, currentPage, pageSize]);
 
+  const teamVisibleIds = useMemo(() => paginatedTeams.map((t) => t._id), [paginatedTeams]);
+  const teamFilteredIds = useMemo(() => filteredTeams.map((t) => t._id), [filteredTeams]);
+  const teamSelection = useTableSelection(teamVisibleIds, teamFilteredIds);
+
+  const handleExportTeamsExcel = (onlySelected = false) => {
+    const rows = onlySelected
+      ? filteredTeams.filter((t) => teamSelection.isSelected(t._id))
+      : filteredTeams;
+    exportTableToExcel({
+      title: 'DANH SÁCH ĐỘI CỨU HỘ ĐỊA PHƯƠNG',
+      sheetName: 'Doi_cuu_ho',
+      fileNamePrefix: 'Danh_sach_doi_cuu_ho',
+      rows,
+      columns: [
+        { header: 'STT', width: 7, align: 'center', value: (_, i) => i + 1 },
+        { header: 'Tên đội', width: 34, value: (t) => t.name || '—' },
+        {
+          header: 'Chuyên môn',
+          width: 24,
+          value: (t) => SPECIALIZATION_LABELS[t.specialization] || t.specialization || '—',
+        },
+        { header: 'Chỉ huy đội', width: 22, value: (t) => t.leaderName || 'Chưa phân công' },
+        { header: 'SĐT chỉ huy', width: 16, value: (t) => t.leaderPhone || '—' },
+        { header: 'Phân vùng phụ trách', width: 28, value: (t) => t.areaName || '—' },
+        { header: 'Nhân lực', width: 12, align: 'center', value: (t) => t.members?.length ?? 0 },
+        { header: 'Phương tiện', width: 12, align: 'center', value: (t) => t.vehicles?.length ?? 0 },
+        {
+          header: 'Trạng thái',
+          width: 18,
+          align: 'center',
+          value: (t) =>
+            (OPERATIONAL_STATUS_LABELS as Record<string, { label: string }>)[t.operationalStatus || t.status]?.label ||
+            t.status ||
+            '—',
+        },
+      ],
+    });
+    toast.success(`Đã xuất ${rows.length} đội cứu hộ ra file Excel.`, 'Xuất Excel');
+  };
+
+  const handleBulkCloseTeams = async () => {
+    const ids = Array.from(teamSelection.selectedIds);
+    const { succeeded, failed } = await runBulkOperation(ids, (id) =>
+      updateRescueTeamStatus(id, 'INACTIVE')
+    );
+    if (succeeded.length > 0) {
+      toast.success(`Đã đóng / tạm ngưng ${succeeded.length} đội cứu hộ.`, 'Cập nhật hàng loạt');
+    }
+    if (failed.length > 0) {
+      toast.warning(`${failed.length} đội không thể cập nhật trạng thái.`);
+    }
+    teamSelection.clearSelection();
+    refreshData();
+  };
+
+  const handleBulkDeleteTeams = async () => {
+    const ids = Array.from(teamSelection.selectedIds);
+    const { succeeded, failed } = await runBulkOperation(ids, (id) => deleteRescueTeam(id));
+    if (succeeded.length > 0) {
+      toast.success(`Đã xóa ${succeeded.length} đội cứu hộ.`, 'Xóa hàng loạt');
+    }
+    if (failed.length > 0) {
+      toast.warning(`${failed.length} đội không thể xóa.`);
+    }
+    teamSelection.clearSelection();
+    refreshData();
+  };
+
   const handleClearFilters = () => {
     setSearchQuery('');
     setSpecFilter('ALL');
@@ -1577,6 +1641,11 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
           return r;
         })
       );
+      setSelectedApplicantDetail((prev: any) =>
+        prev && prev._id === userId
+          ? { ...prev, rescuer: { ...prev.rescuer, verificationStatus: status } }
+          : prev
+      );
       toast.success(
         `Đã cập nhật trạng thái cứu hộ viên thành: ${status === 'VERIFIED' ? 'Đã Xác Minh' : 'Đã Từ Chối'}!`,
         'Phê duyệt thành công'
@@ -1648,35 +1717,24 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
 
                 {/* Bộ lọc địa bàn Đà Nẵng: Chỉ hiển thị cho Admin */}
                 {isAdmin && (
-                  <SearchableSelect
+                  <DaNangAreaSelect
                     className="ra-filter-select"
-                    ariaLabel="Lọc theo địa bàn Đà Nẵng"
-                    searchPlaceholder="Tìm nhanh địa bàn Đà Nẵng..."
+                    wards={wards}
+                    loading={wardsLoading}
                     value={selectedAreaId}
                     onChange={(val) => {
                       setSelectedAreaId(val);
                       setCurrentPage(1);
                     }}
-                    triggerStyle={{ minWidth: '220px' }}
-                    options={[
-                      {
-                        value: 'ALL',
-                        label: wardsLoading
-                          ? '📍 Đang tải địa bàn Đà Nẵng...'
-                          : `📍 Tất cả địa bàn Đà Nẵng (${wards.length})`,
-                        keywords: 'tat ca toan thanh pho da nang',
-                      },
-                      ...wards.map((ward) => ({
-                        value: ward.id,
-                        label: `${ward.name}${ward.code ? ` (${ward.code})` : ''}`,
-                        badgeText: ward.code || undefined,
-                        keywords: `${ward.name} ${ward.code || ''}`,
-                      })),
-                    ]}
                   />
                 )}
 
                 <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <ExcelExportButton
+                    onClick={() => handleExportTeamsExcel(false)}
+                    disabled={filteredTeams.length === 0}
+                  />
+
                   <button
                     className="ra-refresh-btn"
                     onClick={refreshData}
@@ -1692,10 +1750,6 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                     className="coordination-action-btn primary"
                     onClick={() => setIsCreateTeamOpen(true)}
                     style={{
-                      background: '#0284c7',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: 6,
                       padding: '7px 14px',
                       fontWeight: 600,
                       fontSize: 13,
@@ -1712,14 +1766,22 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
               </div>
             </div>
 
+            <TableBulkActionBar
+              selectedCount={teamSelection.selectedCount}
+              totalFilteredCount={filteredTeams.length}
+              unitLabel="đội"
+              onSelectAllFiltered={teamSelection.selectAllFiltered}
+              onClearSelection={teamSelection.clearSelection}
+              onCloseSelected={handleBulkCloseTeams}
+              closeLabel="Đóng / Tạm ngưng"
+              onDeleteSelected={handleBulkDeleteTeams}
+              onExportSelected={() => handleExportTeamsExcel(true)}
+            />
+
             {/* Bảng dữ liệu theo chuẩn ra-table */}
             <div className="ra-table-wrap">
               {loading && filteredTeams.length === 0 ? (
-                <div style={{ padding: '20px 0' }}>
-                  <div className="ra-skeleton-row" />
-                  <div className="ra-skeleton-row" />
-                  <div className="ra-skeleton-row" />
-                </div>
+                <SyncLogoLoader size="md" message="Đang tải danh sách đội cứu hộ..." />
               ) : paginatedTeams.length === 0 ? (
                 <div className="ra-state-container">
                   <div className="ra-state-icon empty">
@@ -1741,12 +1803,19 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                 <table className="ra-table">
                   <thead>
                     <tr>
-                      <th style={{ width: '25%' }}>TÊN ĐỘI &amp; CHUYÊN MÔN</th>
-                      <th style={{ width: '19%' }}>CHỈ HUY ĐỘI</th>
-                      <th style={{ width: '21%' }}>PHÂN VÙNG PHỤ TRÁCH</th>
-                      <th style={{ width: '14%' }}>NHÂN LỰC</th>
-                      <th style={{ width: '14%' }}>PHƯƠNG TIỆN</th>
-                      <th style={{ width: '7%', textAlign: 'center' }}>THAO TÁC</th>
+                      <th className="sos-checkbox-col">
+                        <TableSelectAllCheckbox
+                          checked={teamSelection.allVisibleSelected}
+                          indeterminate={teamSelection.someVisibleSelected}
+                          onChange={teamSelection.toggleSelectVisible}
+                        />
+                      </th>
+                      <th style={{ width: '24%' }}>Tên đội &amp; chuyên môn</th>
+                      <th style={{ width: '18%' }}>Chỉ huy đội</th>
+                      <th style={{ width: '21%' }}>Phân vùng phụ trách</th>
+                      <th style={{ width: '13%' }}>Nhân lực</th>
+                      <th style={{ width: '13%' }}>Phương tiện</th>
+                      <th style={{ width: '7%', textAlign: 'center' }}>Thao tác</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1768,10 +1837,17 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                           style={{ cursor: 'pointer' }}
                           title="Bấm để mở hồ sơ chi tiết và phân công của đội này"
                         >
+                          <td className="sos-checkbox-col" onClick={(e) => e.stopPropagation()}>
+                            <TableRowCheckbox
+                              checked={teamSelection.isSelected(team._id)}
+                              onChange={() => teamSelection.toggleRow(team._id)}
+                              ariaLabel={`Chọn đội ${team.name}`}
+                            />
+                          </td>
                           {/* Cột 1: Tên đội & Chuyên môn */}
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                              <span style={{ fontWeight: 700, color: '#0f172a', fontSize: 13.5 }}>
+                              <span className="ch-tbl-primary">
                                 {team.name}
                               </span>
                               <div>
@@ -1785,32 +1861,26 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                           {/* Cột 2: Chỉ huy đội */}
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                              <span style={{ fontWeight: 700, color: '#0f172a', fontSize: 13 }}>
+                              <span className="ch-tbl-body" style={{ fontWeight: 500, color: 'var(--foreground)' }}>
                                 {team.leaderName || 'Chưa phân công'}
                               </span>
                               {team.leaderPhone ? (
                                 <a
                                   href={team.leaderPhone.startsWith('0') ? 'tel:' + team.leaderPhone : undefined}
-                                  className="leader-phone-pill"
+                                  className="leader-phone-pill ch-tbl-phone"
                                   onClick={(e) => e.stopPropagation()}
                                   title="Gọi nhanh cho Đội trưởng"
                                   style={{
                                     display: 'inline-flex',
                                     alignItems: 'center',
-                                    fontSize: 11.5,
-                                    color: '#0284c7',
-                                    background: '#f0f9ff',
-                                    padding: '2px 6px',
-                                    borderRadius: 4,
                                     width: 'fit-content',
                                     textDecoration: 'none',
-                                    fontWeight: 600,
                                   }}
                                 >
-                                  <span>SĐT: {team.leaderPhone}</span>
+                                  <span>{team.leaderPhone}</span>
                                 </a>
                               ) : (
-                                <span style={{ fontSize: 11.5, color: '#94a3b8' }}>Chưa có SĐT</span>
+                                <span className="ch-tbl-meta">Chưa có SĐT</span>
                               )}
                             </div>
                           </td>
@@ -1818,11 +1888,11 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                           {/* Cột 3: Phân vùng phụ trách */}
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 600, color: '#0f172a' }}>
-                                <MapPin size={13} color="#0284c7" style={{ flexShrink: 0 }} />
+                              <div className="ch-tbl-body" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                                <MapPin size={13} style={{ color: 'var(--muted-foreground)', flexShrink: 0 }} />
                                 <span>{team.assignedSector || team.areaName || 'Địa bàn phụ trách'}</span>
                               </div>
-                              <span style={{ fontSize: 11, color: '#64748b', paddingLeft: 18, fontWeight: 500 }}>
+                              <span className="ch-tbl-meta" style={{ paddingLeft: 18 }}>
                                 Trực thuộc địa bàn quản lý
                               </span>
                             </div>
@@ -1831,11 +1901,11 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                           {/* Cột 4: Nhân lực */}
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 700, color: '#0284c7' }}>
-                                <Users size={14} />
-                                <span>{team.totalMembersCount} cán bộ</span>
+                              <div className="ch-tbl-body" style={{ display: 'flex', alignItems: 'center', gap: 5, fontWeight: 500, color: 'var(--foreground)' }}>
+                                <Users size={14} style={{ color: 'var(--muted-foreground)', flexShrink: 0 }} />
+                                <span style={{ fontVariantNumeric: 'tabular-nums' }}>{team.totalMembersCount} cán bộ</span>
                               </div>
-                              <span style={{ fontSize: 11.5, fontWeight: 600, color: team.availableMembersCount > 0 ? '#15803d' : '#dc2626' }}>
+                              <span style={{ fontSize: 12, fontWeight: 500, color: team.availableMembersCount > 0 ? 'var(--dm-green-text)' : 'var(--dm-red-text)' }}>
                                 ({team.availableMembersCount} sẵn sàng)
                               </span>
                               {team.pendingMembersCount > 0 && (
@@ -1848,13 +1918,13 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                                   }}
                                   title="Bấm để xem danh sách cứu hộ viên xin gia nhập đội"
                                   style={{
-                                    background: '#fef3c7',
+                                    background: 'var(--dm-amber-bg)',
                                     border: '1px solid #f59e0b',
-                                    color: '#b45309',
+                                    color: 'var(--dm-amber-text)',
                                     borderRadius: 4,
                                     padding: '2px 6px',
-                                    fontSize: 11,
-                                    fontWeight: 700,
+                                    fontSize: 11.5,
+                                    fontWeight: 600,
                                     cursor: 'pointer',
                                     width: 'fit-content',
                                   }}
@@ -1868,11 +1938,11 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                           {/* Cột 5: Phương tiện */}
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: '#0284c7' }}>
-                                <Truck size={14} color="#0284c7" />
-                                <span>{team.totalVehiclesCount} phương tiện</span>
+                              <div className="ch-tbl-body" style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 500, color: 'var(--foreground)' }}>
+                                <Truck size={14} style={{ color: 'var(--muted-foreground)', flexShrink: 0 }} />
+                                <span style={{ fontVariantNumeric: 'tabular-nums' }}>{team.totalVehiclesCount} phương tiện</span>
                               </div>
-                              <span style={{ fontSize: 11, color: '#64748b', fontWeight: 600 }}>
+                              <span className="ch-tbl-meta">
                                 {team.vehicleTypeBreakdown}
                               </span>
                             </div>
@@ -1970,18 +2040,54 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
             </div>
           </section>
         </>
-      ) : (
+      ) : (() => {
+        const fullPageApplicant = fullPageApplicantId
+          ? rescuers.find((r) => r._id === fullPageApplicantId) ?? null
+          : null;
+        if (fullPageApplicant) {
+          return (
+            <UserFullPageDetail
+              variant="rescuer"
+              record={fullPageApplicant}
+              busy={verifyingId === fullPageApplicant._id}
+              backLabel="Tất cả hồ sơ cứu hộ"
+              onBack={() => setFullPageApplicantId(null)}
+              onVerifyRescuer={(id, st) => void handleVerifyRescuer(id, st)}
+            />
+          );
+        }
+
+        const q = searchQuery.trim().toLowerCase();
+        const filteredAdminRescuers = q
+          ? rescuers.filter((r) => {
+              const hay = [
+                r.fullName,
+                r.phone,
+                r.email,
+                r.rescuer?.idNumber,
+                r.rescuer?.areaName,
+                r.address,
+                ...(r.rescuer?.skills || []),
+              ]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+              return hay.includes(q);
+            })
+          : rescuers;
+
+        return (
         /* GIAO DIỆN XÁC MINH CỨU HỘ VIÊN (ADMIN MODE) */
         <div className="executive-table-card">
           <div className="executive-table-toolbar">
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <FileCheck size={18} color="#0284C7" />
-                <span style={{ fontWeight: 800, fontSize: 14, color: '#0F172A' }}>
+                <span style={{ fontWeight: 800, fontSize: 14, color: 'var(--dm-text-strong)' }}>
                   HỒ SƠ ĐĂNG KÝ CỨU HỘ VIÊN
                 </span>
-                <span style={{ fontSize: 12, color: '#64748B', fontWeight: 600 }}>
-                  ({rescuers.length} hồ sơ)
+                <span style={{ fontSize: 12, color: 'var(--dm-text-muted)', fontWeight: 600 }}>
+                  ({filteredAdminRescuers.length} hồ sơ)
                 </span>
               </div>
             </div>
@@ -2003,16 +2109,23 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
             <table className="executive-table">
               <thead>
                 <tr>
-                  <th style={{ width: '25%' }}>Ứng Viên &amp; Liên Hệ</th>
-                  <th style={{ width: '15%' }}>Định Danh CCCD</th>
-                  <th style={{ width: '18%' }}>Địa Bàn Đăng Ký</th>
-                  <th style={{ width: '18%' }}>Kỹ Năng Cứu Nạn</th>
-                  <th style={{ width: '12%' }}>Trạng Thái</th>
-                  <th style={{ width: '12%', textAlign: 'center' }}>Thao Tác</th>
+                  <th style={{ width: '25%' }}>Ứng viên &amp; liên hệ</th>
+                  <th style={{ width: '15%' }}>Định danh CCCD</th>
+                  <th style={{ width: '18%' }}>Địa bàn đăng ký</th>
+                  <th style={{ width: '18%' }}>Kỹ năng cứu nạn</th>
+                  <th style={{ width: '12%' }}>Trạng thái</th>
+                  <th style={{ width: '12%', textAlign: 'center' }}>Thao tác</th>
                 </tr>
               </thead>
               <tbody>
-                {rescuers.map((r) => (
+                {loading && rescuers.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: '16px 20px' }}>
+                      <SyncLogoLoader size="md" message="Đang tải hồ sơ cứu hộ viên..." />
+                    </td>
+                  </tr>
+                ) : (
+                  filteredAdminRescuers.map((r) => (
                   <tr
                     key={r._id}
                     className="executive-table-row"
@@ -2021,21 +2134,21 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                     title="Bấm để xem hồ sơ thẩm định"
                   >
                     <td>
-                      <div style={{ display: 'flex', flexDirection: 'column' }}>
-                        <span style={{ fontWeight: 700, color: '#0F172A' }}>{r.fullName}</span>
-                        <span style={{ fontSize: 12, color: '#64748B' }}>{r.phone}</span>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                        <span className="ch-tbl-primary">{r.fullName}</span>
+                        <span className="ch-tbl-phone">{r.phone}</span>
                       </div>
                     </td>
                     <td>
-                      <span style={{ fontFamily: 'monospace', fontWeight: 600, color: '#475569' }}>
+                      <span className="ch-tbl-mono">
                         {r.rescuer?.idNumber || 'Chưa cập nhật'}
                       </span>
                     </td>
                     <td>
-                      <span>{r.rescuer?.areaName || r.address || 'Chưa cập nhật'}</span>
+                      <span className="ch-tbl-body">{r.rescuer?.areaName || r.address || 'Chưa cập nhật'}</span>
                     </td>
                     <td>
-                      <span style={{ fontSize: 12, color: '#0284C7', fontWeight: 600 }}>
+                      <span className="ch-tbl-body">
                         {(r.rescuer?.skills || []).join(', ') || 'Chưa cập nhật'}
                       </span>
                     </td>
@@ -2047,7 +2160,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                         {r.rescuer?.verificationStatus === 'VERIFIED' ? 'Đã duyệt' : 'Chờ duyệt'}
                       </span>
                     </td>
-                    <td style={{ textAlign: 'center' }}>
+                    <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
                         className="coordination-action-btn compact outline"
@@ -2058,54 +2171,67 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                       </button>
                     </td>
                   </tr>
-                ))}
+                ))
+                )}
               </tbody>
             </table>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ======================================================== */}
-      {/* 5. TEAM DETAIL DRAWER / MODAL (5 TABS)                  */}
+      {/* 5. TEAM DETAIL DRAWER (CHRONICLE DETAIL SHEET, 6 TABS)  */}
       {/* ======================================================== */}
-      {selectedTeamDetail && (
-        <div
-          className={`team-drawer-backdrop ${isDrawerClosing ? 'closing' : 'open'}`}
-          onClick={handleCloseTeamDetail}
-        >
-          <div
-            className={`team-drawer-container ${isDrawerClosing ? 'closing' : 'open'}`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Drawer Header */}
-            <div className="team-drawer-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <div className="kpi-icon-squircle blue" style={{ width: 44, height: 44 }}>
-                  <Shield size={22} />
-                </div>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: '#0F172A' }}>
-                      {selectedTeamDetail.name}
-                    </h3>
-                    {renderSpecializationBadge(selectedTeamDetail.specialization)}
-                  </div>
-
-                </div>
-              </div>
-
-              <button
-                type="button"
-                className="executive-toggle-btn"
-                onClick={handleCloseTeamDetail}
-                title="Đóng hồ sơ (Esc)"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-
-            {/* 5 Tabs Navigation Bar */}
+      <DetailSheet
+        open={Boolean(selectedTeamDetail)}
+        onOpenChange={(open) => {
+          if (
+            !open &&
+            !teamToDelete &&
+            !isAddMemberModalOpen &&
+            !memberToRemove &&
+            !memberToPromote
+          ) {
+            setIsEditTeamModalOpen(false);
+            handleCloseTeamDetail();
+          }
+        }}
+        size="2xl"
+        icon={<Shield className="size-4" />}
+        title={isEditTeamModalOpen ? `Chỉnh sửa đội: ${selectedTeamDetail?.name || ''}` : (selectedTeamDetail?.name || '')}
+        badges={
+          selectedTeamDetail ? renderSpecializationBadge(selectedTeamDetail.specialization) : undefined
+        }
+        saveBar={
+          selectedTeamDetail && isEditTeamModalOpen
+            ? {
+                dirty: (() => {
+                  const origLeaderId = selectedTeamDetail.leaderId
+                    ? String(
+                        typeof selectedTeamDetail.leaderId === 'object'
+                          ? (selectedTeamDetail.leaderId as any)._id
+                          : selectedTeamDetail.leaderId
+                      )
+                    : '';
+                  return (
+                    editTeamName !== (selectedTeamDetail.name || '') ||
+                    editTeamSpec !== (selectedTeamDetail.specialization || 'WATER_RESCUE') ||
+                    editTeamLeader !== origLeaderId ||
+                    editTeamPhone !== (selectedTeamDetail.leaderPhone || '') ||
+                    editTeamSector !== (selectedTeamDetail.assignedSector || selectedTeamDetail.description || '') ||
+                    editTeamHeadquarters !== (selectedTeamDetail.headquartersAddress || '')
+                  );
+                })(),
+                saving: isSavingEditTeam,
+                onSave: () => handleSaveEditTeam(),
+                onDiscard: () => handleOpenEditTeamModal(selectedTeamDetail),
+                saveLabel: 'Lưu đội cứu hộ',
+              }
+            : undefined
+        }
+        headerExtra={
+          selectedTeamDetail && !isEditTeamModalOpen && (
             <div className="team-drawer-tabs-bar">
               <button
                 type="button"
@@ -2148,7 +2274,9 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
               >
                 <Package size={14} />
                 <span>Trang thiết bị</span>
-                <span className="team-drawer-tab-count">{selectedTeamDetail.detailedEquipments?.length || 0}</span>
+                <span className="team-drawer-tab-count">
+                  {selectedTeamDetail.detailedEquipments?.length || 0}
+                </span>
               </button>
 
               <button
@@ -2170,9 +2298,320 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                 <span>Lịch sử hoạt động</span>
               </button>
             </div>
+          )
+        }
+        footer={
+          selectedTeamDetail && (
+            isEditTeamModalOpen ? (
+              <>
+                <span style={{ fontSize: 12, color: 'var(--dm-text-muted)', fontWeight: 500 }}>
+                  Thay đổi thông tin bên trên để hiện thanh lưu thay đổi
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="coordination-action-btn outline"
+                    disabled={isSavingEditTeam}
+                    onClick={() => setIsEditTeamModalOpen(false)}
+                  >
+                    Quay lại xem chi tiết
+                  </button>
+                  <button
+                    type="button"
+                    className="coordination-action-btn primary"
+                    disabled={isSavingEditTeam}
+                    onClick={() => {
+                      setIsEditTeamModalOpen(false);
+                      handleCloseTeamDetail();
+                    }}
+                  >
+                    Đóng
+                  </button>
+                </div>
+              </>
+            ) : (
+            <>
+              <span style={{ fontSize: 12, color: 'var(--dm-text-muted)', fontWeight: 600 }}>
+                Mã đội: {selectedTeamDetail._id} • Cập nhật lúc{' '}
+                {selectedTeamDetail.updatedAt
+                  ? new Date(selectedTeamDetail.updatedAt).toLocaleTimeString('vi-VN')
+                  : new Date().toLocaleTimeString('vi-VN')}
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {selectedTeamDetail.status === 'ACTIVE' ? (
+                  <button
+                    type="button"
+                    className="coordination-action-btn outline"
+                    onClick={() => handleUpdateTeamStatus(selectedTeamDetail._id, 'INACTIVE')}
+                    disabled={actionInProgress === selectedTeamDetail._id}
+                    title="Tạm ngưng hoạt động của đội"
+                    style={{
+                      color: 'var(--dm-red-text)',
+                      borderColor: 'var(--dm-red-border)',
+                      background: 'var(--dm-surface)',
+                    }}
+                  >
+                    <span>Tạm dừng đội</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="coordination-action-btn outline"
+                    onClick={() => handleUpdateTeamStatus(selectedTeamDetail._id, 'ACTIVE')}
+                    disabled={actionInProgress === selectedTeamDetail._id}
+                    title="Kích hoạt lại đội sẵn sàng tác chiến"
+                    style={{
+                      color: 'var(--dm-green-text)',
+                      borderColor: 'var(--dm-green-border)',
+                      background: 'var(--dm-green-bg)',
+                    }}
+                  >
+                    <span>Kích hoạt lại</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="coordination-action-btn outline"
+                  onClick={() => handleOpenEditTeamModal(selectedTeamDetail)}
+                  style={{
+                    color: 'var(--dm-blue-text)',
+                    borderColor: 'var(--dm-blue-border)',
+                    background: 'var(--dm-blue-bg)',
+                  }}
+                  title="Chỉnh sửa thông tin, chuyên môn tác chiến và trụ sở của đội"
+                >
+                  <Wrench size={14} />
+                  <span>Sửa đội</span>
+                </button>
+                <button
+                  type="button"
+                  className="coordination-action-btn outline"
+                  onClick={() => handleDeleteTeam(selectedTeamDetail)}
+                  disabled={actionInProgress === selectedTeamDetail._id}
+                  title="Giải thể và xóa đội cứu hộ này"
+                  style={{
+                    color: 'var(--dm-red-text)',
+                    borderColor: 'var(--dm-red-border)',
+                    background: 'var(--dm-red-bg)',
+                  }}
+                >
+                  <Trash2 size={14} />
+                  <span>Xóa đội</span>
+                </button>
+                <button
+                  type="button"
+                  className="coordination-action-btn primary"
+                  onClick={handleCloseTeamDetail}
+                >
+                  Đóng
+                </button>
+              </div>
+            </>
+            )
+          )
+        }
+      >
+        {selectedTeamDetail && (
+          isEditTeamModalOpen ? (
+            <form
+              onSubmit={handleSaveEditTeam}
+              className="team-drawer-content"
+              style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
+            >
+              <div className="dossier-card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="dossier-card-title" style={{ marginBottom: 4 }}>
+                  <Wrench size={14} color="#0284C7" />
+                  <span>Chỉnh sửa thông tin đội cứu hộ</span>
+                </div>
 
-            {/* Drawer Body Content */}
-            <div className="team-drawer-content">
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--dm-text-strong)', display: 'block', marginBottom: 5 }}>
+                    Tên Đội Cứu Hộ *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editTeamName}
+                    onChange={(e) => setEditTeamName(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '8px 12px',
+                      border: '1px solid var(--dm-border-strong)',
+                      borderRadius: 6,
+                      fontSize: 13,
+                      outline: 'none',
+                    }}
+                  />
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--dm-text-strong)', display: 'block', marginBottom: 5 }}>
+                      Chuyên Môn Tác Chiến *
+                    </label>
+                    <select
+                      value={editTeamSpec}
+                      onChange={(e) => setEditTeamSpec(e.target.value as RescueSpecialization)}
+                      style={{
+                        width: '100%',
+                        height: 38,
+                        boxSizing: 'border-box',
+                        padding: '8px 12px',
+                        border: '1px solid var(--dm-border-strong)',
+                        borderRadius: 6,
+                        fontSize: 13,
+                        outline: 'none',
+                        background: 'var(--dm-surface)',
+                      }}
+                    >
+                      <option value="WATER_RESCUE">Đội cứu hộ đường thủy</option>
+                      <option value="EVACUATION">Đội sơ tán dân</option>
+                      <option value="MEDICAL_RESCUE">Đội y tế</option>
+                      <option value="LOGISTICS">Đội hậu cần</option>
+                      <option value="SEARCH_RESCUE">Đội tìm kiếm cứu nạn</option>
+                      <option value="COMMUNICATION">Đội thông tin liên lạc</option>
+                      <option value="SECURITY">Đội an ninh</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--dm-text-strong)', display: 'block', marginBottom: 5 }}>
+                      Địa Bàn Phụ Trách
+                    </label>
+                    <input
+                      type="text"
+                      disabled
+                      value={selectedTeamDetail.areaName || 'Địa bàn phụ trách'}
+                      style={{
+                        width: '100%',
+                        height: 38,
+                        boxSizing: 'border-box',
+                        padding: '8px 12px',
+                        border: '1px solid var(--dm-border)',
+                        borderRadius: 6,
+                        fontSize: 13,
+                        background: 'var(--dm-surface-subtle)',
+                        color: 'var(--dm-text-muted)',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--dm-text-strong)', display: 'block', marginBottom: 5 }}>
+                      Chỉ Huy Đội Trưởng
+                    </label>
+                    <select
+                      value={editTeamLeader}
+                      onChange={(e) => {
+                        const newLId = e.target.value;
+                        setEditTeamLeader(newLId);
+                        const cand = leaderCandidates.find((c) => c.id === newLId);
+                        if (cand) {
+                          setEditTeamPhone(cand.phone);
+                        }
+                      }}
+                      style={{
+                        width: '100%',
+                        height: 38,
+                        boxSizing: 'border-box',
+                        padding: '8px 12px',
+                        border: '1px solid var(--dm-border-strong)',
+                        borderRadius: 6,
+                        fontSize: 13,
+                        outline: 'none',
+                        background: 'var(--dm-surface)',
+                      }}
+                    >
+                      <option value="">-- Giữ nguyên chỉ huy hiện tại --</option>
+                      {selectedTeamDetail.leaderId && (
+                        <option value={String(typeof selectedTeamDetail.leaderId === 'object' ? (selectedTeamDetail.leaderId as any)._id : selectedTeamDetail.leaderId)}>
+                          ⭐ {selectedTeamDetail.leaderName} (Đội trưởng hiện tại)
+                        </option>
+                      )}
+                      {displayedLeaderCandidates
+                        .filter((c) => c.id !== String(typeof selectedTeamDetail.leaderId === 'object' ? (selectedTeamDetail.leaderId as any)._id : selectedTeamDetail.leaderId))
+                        .map((cand) => (
+                          <option
+                            key={cand.id}
+                            value={cand.id}
+                            disabled={!!cand.assignedTeamName && cand.assignedTeamName !== selectedTeamDetail.name}
+                          >
+                            {cand.fullName} {cand.assignedTeamName && cand.assignedTeamName !== selectedTeamDetail.name ? `(⚠️ Đã thuộc: ${cand.assignedTeamName})` : ''}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--dm-text-strong)', display: 'block', marginBottom: 5 }}>
+                      Số Điện Thoại Trực Ban
+                    </label>
+                    <input
+                      type="tel"
+                      value={editTeamPhone}
+                      onChange={(e) => setEditTeamPhone(e.target.value)}
+                      placeholder="Số điện thoại liên hệ trực ban"
+                      style={{
+                        width: '100%',
+                        height: 38,
+                        boxSizing: 'border-box',
+                        padding: '8px 12px',
+                        border: '1px solid var(--dm-border-strong)',
+                        borderRadius: 6,
+                        fontSize: 13,
+                        outline: 'none',
+                        background: editTeamPhone ? 'var(--dm-blue-bg)' : 'var(--dm-surface)',
+                        fontWeight: editTeamPhone ? 700 : 400,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--dm-text-strong)', display: 'block', marginBottom: 5 }}>
+                    Trụ Sở Trực Chiến / Điểm Tập Kết
+                  </label>
+                  <input
+                    type="text"
+                    value={editTeamHeadquarters}
+                    onChange={(e) => setEditTeamHeadquarters(e.target.value)}
+                    placeholder="VD: Ban Chỉ Huy PCTT Xã, Nhà văn hóa cộng đồng..."
+                    style={{
+                      width: '100%',
+                      padding: '8px 12px',
+                      border: '1px solid var(--dm-border-strong)',
+                      borderRadius: 6,
+                      fontSize: 13,
+                      outline: 'none',
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--dm-text-strong)', display: 'block', marginBottom: 5 }}>
+                    Phân Vùng / Ghi Chú Phụ Trách Cụ Thể
+                  </label>
+                  <input
+                    type="text"
+                    value={editTeamSector}
+                    onChange={(e) => setEditTeamSector(e.target.value)}
+                    placeholder="VD: Phụ trách khu vực hạ lưu sông, vùng trũng ven đê..."
+                    style={{
+                      width: '100%',
+                      padding: '8px 12px',
+                      border: '1px solid var(--dm-border-strong)',
+                      borderRadius: 6,
+                      fontSize: 13,
+                      outline: 'none',
+                    }}
+                  />
+                </div>
+              </div>
+            </form>
+          ) : (
+          <div className="team-drawer-content">
               {/* TAB 1: TỔNG QUAN */}
               {detailActiveTab === 'overview' && (
                 <>
@@ -2183,8 +2622,8 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         padding: '12px 16px',
-                        background: '#FFFBEB',
-                        border: '1px solid #FCD34D',
+                        background: 'var(--dm-amber-bg)',
+                        border: '1px solid var(--dm-amber-border)',
                         borderRadius: 10,
                         marginBottom: 16,
                       }}
@@ -2192,10 +2631,10 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <Clock size={18} color="#D97706" />
                         <div>
-                          <div style={{ fontSize: 13, fontWeight: 700, color: '#92400E' }}>
+                          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--dm-amber-text)' }}>
                             Đội có {selectedTeamDetail.pendingMembersCount} yêu cầu xin gia nhập đang chờ địa phương phê duyệt
                           </div>
-                          <div style={{ fontSize: 12, color: '#B45309' }}>
+                          <div style={{ fontSize: 12, color: 'var(--dm-amber-text)' }}>
                             Chuyển qua tab "Thành viên" để xem hồ sơ và phê duyệt hoặc từ chối kết nạp.
                           </div>
                         </div>
@@ -2228,7 +2667,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                     <div className="drawer-stat-card" style={{ cursor: 'pointer' }} onClick={() => setDetailActiveTab('equipment')}>
                       <span className="drawer-stat-label">Trang thiết bị</span>
                       <span className="drawer-stat-val">{selectedTeamDetail.detailedEquipments?.length || 0} danh mục</span>
-                      <span className="drawer-stat-hint" style={{ color: '#0284C7' }}>
+                      <span className="drawer-stat-hint" style={{ color: 'var(--dm-blue-text)' }}>
                         {selectedTeamDetail.totalEquipmentCount || 0} đơn vị sẵn sàng ↗
                       </span>
                     </div>
@@ -2253,29 +2692,27 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                             fontWeight: 700,
                             borderRadius: 6,
                             border: `1px solid ${selectedTeamDetail.operationalStatus === 'READY'
-                              ? '#BBF7D0'
+                              ? 'var(--dm-green-border)'
                               : selectedTeamDetail.operationalStatus === 'ON_MISSION'
-                                ? '#FED7AA'
+                                ? 'var(--dm-orange-border)'
                                 : selectedTeamDetail.operationalStatus === 'LIMITED'
-                                  ? '#FECACA'
-                                  : '#E2E8F0'
+                                  ? 'var(--dm-red-border)'
+                                  : 'var(--dm-border)'
                               }`,
-                            background:
-                              selectedTeamDetail.operationalStatus === 'READY'
-                                ? '#F0FDF4'
+                            background: selectedTeamDetail.operationalStatus === 'READY'
+                                ? 'var(--dm-green-bg)'
                                 : selectedTeamDetail.operationalStatus === 'ON_MISSION'
-                                  ? '#FFF7ED'
+                                  ? 'var(--dm-orange-bg)'
                                   : selectedTeamDetail.operationalStatus === 'LIMITED'
-                                    ? '#FEF2F2'
-                                    : '#F8FAFC',
-                            color:
-                              selectedTeamDetail.operationalStatus === 'READY'
-                                ? '#166534'
+                                    ? 'var(--dm-red-bg)'
+                                    : 'var(--dm-surface-subtle)',
+                            color: selectedTeamDetail.operationalStatus === 'READY'
+                                ? 'var(--dm-green-text)'
                                 : selectedTeamDetail.operationalStatus === 'ON_MISSION'
-                                  ? '#C2410C'
+                                  ? 'var(--dm-orange-text)'
                                   : selectedTeamDetail.operationalStatus === 'LIMITED'
-                                    ? '#B91C1C'
-                                    : '#64748B',
+                                    ? 'var(--dm-red-text)'
+                                    : 'var(--dm-text-muted)',
                             cursor: 'pointer',
                             outline: 'none',
                           }}
@@ -2287,7 +2724,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                           <option value="INACTIVE">⚪ Tạm dừng hoạt động</option>
                         </select>
                       </div>
-                      <span className="drawer-stat-hint" style={{ marginTop: 2, fontSize: 11, color: '#64748B' }}>
+                      <span className="drawer-stat-hint" style={{ marginTop: 2, fontSize: 11, color: 'var(--dm-text-muted)' }}>
                         Bấm để đổi nhanh
                       </span>
                     </div>
@@ -2306,7 +2743,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                         style={{
                           background: 'none',
                           border: 'none',
-                          color: '#0284C7',
+                          color: 'var(--dm-blue-text)',
                           fontSize: 12,
                           fontWeight: 700,
                           cursor: 'pointer',
@@ -2330,7 +2767,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                       <span className="dossier-item-label">Số điện thoại khẩn cấp</span>
                       <span className="dossier-item-value">
                         {selectedTeamDetail.leaderPhone ? (
-                          <a href={`tel:${selectedTeamDetail.leaderPhone}`} style={{ color: '#0284C7', textDecoration: 'none' }}>
+                          <a href={`tel:${selectedTeamDetail.leaderPhone}`} style={{ color: 'var(--dm-blue-text)', textDecoration: 'none' }}>
                             {selectedTeamDetail.leaderPhone}
                           </a>
                         ) : (
@@ -2356,7 +2793,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                     </div>
                     <div className="dossier-item">
                       <span className="dossier-item-label">Trang thiết bị chuyên dụng</span>
-                      <span className="dossier-item-value" style={{ color: '#0F172A', fontWeight: 600 }}>
+                      <span className="dossier-item-value" style={{ color: 'var(--dm-text-strong)', fontWeight: 600 }}>
                         {selectedTeamDetail.detailedEquipments?.map((eq) => `${eq.name} (${eq.quantity} ${eq.unit})`).slice(0, 3).join(', ')}
                         {(selectedTeamDetail.detailedEquipments?.length || 0) > 3 ? `, +${(selectedTeamDetail.detailedEquipments?.length || 0) - 3} trang bị khác...` : ''}
                       </span>
@@ -2372,16 +2809,16 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                             <Radio size={12} className="animate-pulse" />
                             <span>{selectedTeamDetail.activeMissions[0].sosCode}</span>
                           </span>
-                          <span style={{ fontSize: 13, fontWeight: 800, color: '#0F172A' }}>
+                          <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--dm-text-strong)' }}>
                             {selectedTeamDetail.activeMissions[0].missionType}
                           </span>
                         </div>
                         <span className="operational-status-pill on_mission">Đang thực địa</span>
                       </div>
-                      <p style={{ margin: 0, fontSize: 13, color: '#475569' }}>
+                      <p style={{ margin: 0, fontSize: 13, color: 'var(--dm-text-secondary)' }}>
                         {selectedTeamDetail.activeMissions[0].description}
                       </p>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: '#64748B' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: 'var(--dm-text-muted)' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                           <MapPin size={13} color="#0284C7" />
                           <span>{selectedTeamDetail.activeMissions[0].location}</span>
@@ -2397,7 +2834,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                       </div>
                     </div>
                   ) : (
-                    <div style={{ padding: '14px 16px', background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 8, fontSize: 13, color: '#64748B' }}>
+                    <div style={{ padding: '14px 16px', background: 'var(--dm-surface-subtle)', border: '1px solid var(--dm-border)', borderRadius: 8, fontSize: 13, color: 'var(--dm-text-muted)' }}>
                       🛡️ Hiện tại đội chưa tiếp nhận nhiệm vụ mới. Đội sẵn sàng nhận lệnh điều phối cứu nạn khi có yêu cầu khẩn cấp.
                     </div>
                   )}
@@ -2422,7 +2859,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                               flexShrink: 0,
                             }}
                           />
-                          <span style={{ fontWeight: 700, fontSize: 13, color: '#334155' }}>
+                          <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--dm-text-secondary)' }}>
                             Chờ phê duyệt gia nhập (
                             {selectedTeamDetail.detailedMembers.filter((m) => m.status === 'PENDING').length}
                             )
@@ -2442,16 +2879,16 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                                     width: 40,
                                     height: 40,
                                     fontSize: 14,
-                                    background: '#F1F5F9',
-                                    color: '#475569',
-                                    border: '1px solid #E2E8F0',
+                                    background: 'var(--dm-surface-muted)',
+                                    color: 'var(--dm-text-secondary)',
+                                    border: '1px solid var(--dm-border)',
                                   }}
                                 >
                                   {member.fullName[0]?.toUpperCase() || 'U'}
                                 </div>
                                 <div style={{ minWidth: 0, flex: 1 }}>
                                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                    <span style={{ fontWeight: 800, fontSize: 14, color: '#0F172A' }}>
+                                    <span style={{ fontWeight: 800, fontSize: 14, color: 'var(--dm-text-strong)' }}>
                                       {member.fullName}
                                     </span>
                                     <span className="member-role-badge pending">
@@ -2459,21 +2896,21 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                                     </span>
                                   </div>
                                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
-                                    <span style={{ fontSize: 12, color: '#64748B', fontWeight: 600 }}>SĐT:</span>
-                                    <a href={`tel:${member.phone}`} style={{ fontSize: 12.5, color: '#0284C7', textDecoration: 'none', fontWeight: 700 }}>
+                                    <span style={{ fontSize: 12, color: 'var(--dm-text-muted)', fontWeight: 600 }}>SĐT:</span>
+                                    <a href={`tel:${member.phone}`} style={{ fontSize: 12.5, color: 'var(--dm-blue-text)', textDecoration: 'none', fontWeight: 700 }}>
                                       {member.phone || 'Chưa có SĐT'}
                                     </a>
                                     {member.joinedAt && (
-                                      <span style={{ fontSize: 11.5, color: '#94A3B8', marginLeft: 4 }}>
+                                      <span style={{ fontSize: 11.5, color: 'var(--dm-text-muted)', marginLeft: 4 }}>
                                         • Ngày nộp: {member.joinedAt}
                                       </span>
                                     )}
                                   </div>
                                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap', marginTop: 5 }}>
-                                    <span style={{ fontSize: 12, fontWeight: 600, color: '#64748B', whiteSpace: 'nowrap' }}>
+                                    <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--dm-text-muted)', whiteSpace: 'nowrap' }}>
                                       Kỹ năng:
                                     </span>
-                                    <span style={{ fontSize: 12, color: '#334155', fontWeight: 500, lineHeight: 1.5 }}>
+                                    <span style={{ fontSize: 12, color: 'var(--dm-text-secondary)', fontWeight: 500, lineHeight: 1.5 }}>
                                       {member.skills && member.skills.length > 0 ? member.skills.join(', ') : 'Chưa cập nhật'}
                                     </span>
                                   </div>
@@ -2511,7 +2948,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                   {/* DANH SÁCH THÀNH VIÊN CHÍNH THỨC */}
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                      <span style={{ fontSize: 13, fontWeight: 700, color: '#334155' }}>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--dm-text-secondary)' }}>
                         Thành viên chính thức ({selectedTeamDetail.detailedMembers.filter((m) => m.status !== 'PENDING').length})
                       </span>
                       <button
@@ -2550,7 +2987,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                                 </div>
                                 <div style={{ minWidth: 0, flex: 1 }}>
                                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                    <span style={{ fontWeight: 800, fontSize: 14, color: '#0F172A' }}>
+                                    <span style={{ fontWeight: 800, fontSize: 14, color: 'var(--dm-text-strong)' }}>
                                       {member.fullName}
                                     </span>
                                     <span className={`member-role-badge ${member.role.toLowerCase()}`}>
@@ -2558,16 +2995,16 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                                     </span>
                                   </div>
                                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
-                                    <span style={{ fontSize: 12, color: '#64748B', fontWeight: 600 }}>SĐT:</span>
-                                    <a href={`tel:${member.phone}`} style={{ fontSize: 12.5, color: '#0284C7', textDecoration: 'none', fontWeight: 700 }}>
+                                    <span style={{ fontSize: 12, color: 'var(--dm-text-muted)', fontWeight: 600 }}>SĐT:</span>
+                                    <a href={`tel:${member.phone}`} style={{ fontSize: 12.5, color: 'var(--dm-blue-text)', textDecoration: 'none', fontWeight: 700 }}>
                                       {member.phone}
                                     </a>
                                   </div>
                                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap', marginTop: 5 }}>
-                                    <span style={{ fontSize: 12, fontWeight: 600, color: '#64748B', whiteSpace: 'nowrap' }}>
+                                    <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--dm-text-muted)', whiteSpace: 'nowrap' }}>
                                       Kỹ năng:
                                     </span>
-                                    <span style={{ fontSize: 12, color: '#334155', fontWeight: 500, lineHeight: 1.5 }}>
+                                    <span style={{ fontSize: 12, color: 'var(--dm-text-secondary)', fontWeight: 500, lineHeight: 1.5 }}>
                                       {member.skills && member.skills.length > 0 ? member.skills.join(', ') : 'Chưa cập nhật'}
                                     </span>
                                   </div>
@@ -2606,9 +3043,9 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                                       style={{
                                         fontSize: 11.5,
                                         padding: '4px 8px',
-                                        color: '#B45309',
-                                        borderColor: '#FDE68A',
-                                        background: '#FFFBEB',
+                                        color: 'var(--dm-amber-text)',
+                                        borderColor: 'var(--dm-amber-border)',
+                                        background: 'var(--dm-amber-bg)',
                                         display: 'flex',
                                         alignItems: 'center',
                                         gap: 4,
@@ -2636,9 +3073,9 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                                     style={{
                                       fontSize: 11.5,
                                       padding: '4px 8px',
-                                      color: '#DC2626',
-                                      borderColor: '#FECACA',
-                                      background: '#FEF2F2',
+                                      color: 'var(--dm-red-text)',
+                                      borderColor: 'var(--dm-red-border)',
+                                      background: 'var(--dm-red-bg)',
                                       display: 'flex',
                                       alignItems: 'center',
                                       gap: 4,
@@ -2668,18 +3105,18 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       padding: '12px 16px',
-                      background: '#F0FDF4',
-                      border: '1px solid #BBF7D0',
+                      background: 'var(--dm-green-bg)',
+                      border: '1px solid var(--dm-green-border)',
                       borderRadius: 10,
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <CheckCircle2 size={18} color="#16A34A" />
                       <div>
-                        <div style={{ fontSize: 13, fontWeight: 700, color: '#166534' }}>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--dm-green-text)' }}>
                           Biên chế đầy đủ {selectedTeamDetail.detailedEquipments?.length || 0} danh mục trang thiết bị chuyên dụng
                         </div>
-                        <div style={{ fontSize: 12, color: '#15803D' }}>
+                        <div style={{ fontSize: 12, color: 'var(--dm-green-text)' }}>
                           Tổng cộng {selectedTeamDetail.totalEquipmentCount || 0} đơn vị trang bị đạt chuẩn sẵn sàng tác chiến bão lũ PCTT.
                         </div>
                       </div>
@@ -2695,9 +3132,9 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                         gap: 6,
                         fontSize: 12,
                         padding: '6px 12px',
-                        background: '#FFFFFF',
-                        borderColor: '#86EFAC',
-                        color: '#15803D',
+                        background: 'var(--dm-surface)',
+                        borderColor: 'var(--dm-green-border)',
+                        color: 'var(--dm-green-text)',
                         cursor: 'pointer',
                         whiteSpace: 'nowrap',
                         borderRadius: 6,
@@ -2712,12 +3149,12 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
 
                   {/* List of Equipments */}
                   {(selectedTeamDetail.detailedEquipments?.length || 0) === 0 ? (
-                    <div style={{ padding: '40px 20px', textAlign: 'center', background: '#F8FAFC', border: '1px dashed #CBD5E1', borderRadius: 10 }}>
+                    <div style={{ padding: '40px 20px', textAlign: 'center', background: 'var(--dm-surface-subtle)', border: '1px dashed var(--dm-border-strong)', borderRadius: 10 }}>
                       <Package size={36} color="#94A3B8" style={{ margin: '0 auto 10px', display: 'block' }} />
-                      <div style={{ fontSize: 14, fontWeight: 700, color: '#475569' }}>
+                      <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--dm-text-secondary)' }}>
                         Đội hiện chưa được cấp phát trang thiết bị từ Kho dự trữ địa phương
                       </div>
-                      <div style={{ fontSize: 12.5, color: '#64748B', marginTop: 4 }}>
+                      <div style={{ fontSize: 12.5, color: 'var(--dm-text-muted)', marginTop: 4 }}>
                         Trang thiết bị cấp phát từ module Phương tiện &amp; Vật tư sẽ tự động hiển thị tại đây theo dữ liệu thực từ MongoDB.
                       </div>
                       <button
@@ -2745,8 +3182,8 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                               alignItems: 'center',
                               justifyContent: 'space-between',
                               padding: '12px 16px',
-                              background: '#FFFFFF',
-                              border: '1px solid #E2E8F0',
+                              background: 'var(--dm-surface)',
+                              border: '1px solid var(--dm-border)',
                               borderRadius: 10,
                               boxShadow: '0 1px 3px rgba(0,0,0,0.02)',
                             }}
@@ -2757,8 +3194,8 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                                   width: 40,
                                   height: 40,
                                   borderRadius: 10,
-                                  background: isSafety ? '#EFF6FF' : isMedical ? '#FEF2F2' : isComms ? '#F0FDF4' : '#F8FAFC',
-                                  color: isSafety ? '#0284C7' : isMedical ? '#DC2626' : isComms ? '#16A34A' : '#64748B',
+                                  background: isSafety ? 'var(--dm-blue-bg)' : isMedical ? 'var(--dm-red-bg)' : isComms ? 'var(--dm-green-bg)' : 'var(--dm-surface-subtle)',
+                                  color: isSafety ? 'var(--dm-blue-text)' : isMedical ? 'var(--dm-red-text)' : isComms ? 'var(--dm-green-text)' : 'var(--dm-text-muted)',
                                   display: 'flex',
                                   alignItems: 'center',
                                   justifyContent: 'center',
@@ -2773,7 +3210,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
 
                               <div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                  <span style={{ fontSize: 13.5, fontWeight: 700, color: '#0F172A' }}>
+                                  <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--dm-text-strong)' }}>
                                     {eq.name}
                                   </span>
                                   <span
@@ -2781,15 +3218,15 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                                       fontSize: 11,
                                       padding: '2px 8px',
                                       borderRadius: 4,
-                                      background: '#F1F5F9',
-                                      color: '#475569',
+                                      background: 'var(--dm-surface-muted)',
+                                      color: 'var(--dm-text-secondary)',
                                       fontWeight: 600,
                                     }}
                                   >
                                     {eq.categoryLabel}
                                   </span>
                                 </div>
-                                <div style={{ fontSize: 12, color: '#64748B', marginTop: 3 }}>
+                                <div style={{ fontSize: 12, color: 'var(--dm-text-muted)', marginTop: 3 }}>
                                   Quy cách: {eq.condition}
                                 </div>
                               </div>
@@ -2797,10 +3234,10 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
 
                             <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                               <div style={{ textAlign: 'right' }}>
-                                <span style={{ fontSize: 15, fontWeight: 800, color: '#0284C7' }}>
+                                <span style={{ fontSize: 15, fontWeight: 800, color: 'var(--dm-blue-text)' }}>
                                   {eq.quantity}
                                 </span>
-                                <span style={{ fontSize: 12, color: '#64748B', marginLeft: 4 }}>
+                                <span style={{ fontSize: 12, color: 'var(--dm-text-muted)', marginLeft: 4 }}>
                                   {eq.unit}
                                 </span>
                               </div>
@@ -2809,12 +3246,12 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                                 const eqStatus = String(eq.status || 'AVAILABLE').toUpperCase();
                                 const statusStyle =
                                   eqStatus === 'AVAILABLE'
-                                    ? { bg: '#DCFCE7', color: '#166534', border: '#BBF7D0', dot: '#16A34A', label: 'Sẵn sàng' }
+                                    ? { bg: 'var(--dm-green-bg)', color: 'var(--dm-green-text)', border: 'var(--dm-green-border)', dot: '#16A34A', label: 'Sẵn sàng' }
                                     : eqStatus === 'IN_USE' || eqStatus === 'BORROWED'
-                                      ? { bg: '#FEF3C7', color: '#92400E', border: '#FDE68A', dot: '#D97706', label: 'Đang sử dụng' }
+                                      ? { bg: 'var(--dm-amber-bg)', color: 'var(--dm-amber-text)', border: 'var(--dm-amber-border)', dot: '#D97706', label: 'Đang sử dụng' }
                                       : eqStatus === 'MAINTENANCE'
-                                        ? { bg: '#FFEDD5', color: '#9A3412', border: '#FED7AA', dot: '#EA580C', label: 'Đang bảo trì' }
-                                        : { bg: '#FEE2E2', color: '#991B1B', border: '#FECACA', dot: '#DC2626', label: eqStatus === 'LOST' ? 'Thất lạc' : eqStatus === 'EXPIRED' ? 'Hết hạn' : 'Hư hỏng' };
+                                        ? { bg: 'var(--dm-orange-bg)', color: 'var(--dm-orange-text)', border: 'var(--dm-orange-border)', dot: '#EA580C', label: 'Đang bảo trì' }
+                                        : { bg: 'var(--dm-red-bg)', color: 'var(--dm-red-text)', border: 'var(--dm-red-border)', dot: '#DC2626', label: eqStatus === 'LOST' ? 'Thất lạc' : eqStatus === 'EXPIRED' ? 'Hết hạn' : 'Hư hỏng' };
                                 return (
                                   <span
                                     style={{
@@ -2854,8 +3291,8 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       padding: '12px 16px',
-                      background: '#F0F9FF',
-                      border: '1px solid #BAE6FD',
+                      background: 'var(--dm-blue-bg)',
+                      border: '1px solid var(--dm-blue-border)',
                       borderRadius: 10,
                       gap: 12,
                     }}
@@ -2866,8 +3303,8 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                           width: 38,
                           height: 38,
                           borderRadius: 8,
-                          background: '#E0F2FE',
-                          color: '#0284C7',
+                          background: 'var(--dm-blue-bg)',
+                          color: 'var(--dm-blue-text)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -2877,10 +3314,10 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                         <Truck size={20} />
                       </div>
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 13, fontWeight: 700, color: '#0369A1' }}>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--dm-blue-text)' }}>
                           Biên chế phương tiện ({selectedTeamDetail.detailedVehicles.length} phương tiện)
                         </div>
-                        <div style={{ fontSize: 12, color: '#0284C7' }}>
+                        <div style={{ fontSize: 12, color: 'var(--dm-blue-text)' }}>
                           Quản lý, điều động và bảo dưỡng phương tiện của đội
                         </div>
                       </div>
@@ -2913,12 +3350,12 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                   </div>
 
                   {selectedTeamDetail.detailedVehicles.length === 0 ? (
-                    <div style={{ padding: '40px 20px', textAlign: 'center', background: '#F8FAFC', border: '1px dashed #CBD5E1', borderRadius: 10 }}>
+                    <div style={{ padding: '40px 20px', textAlign: 'center', background: 'var(--dm-surface-subtle)', border: '1px dashed var(--dm-border-strong)', borderRadius: 10 }}>
                       <Truck size={36} color="#94A3B8" style={{ margin: '0 auto 10px', display: 'block' }} />
-                      <div style={{ fontSize: 14, fontWeight: 700, color: '#475569' }}>
+                      <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--dm-text-secondary)' }}>
                         Đội hiện chưa được biên chế phương tiện
                       </div>
-                      <div style={{ fontSize: 12.5, color: '#64748B', marginTop: 4 }}>
+                      <div style={{ fontSize: 12.5, color: 'var(--dm-text-muted)', marginTop: 4 }}>
                         Bạn có thể chuyển sang module Phương tiện &amp; Vật tư để cấp phát xe hoặc ca-nô cho đội này.
                       </div>
                       <button
@@ -3038,7 +3475,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                     {/* Thanh tiêu đề gọn + nút điều phối */}
                     <div className="mission-tab-toolbar">
-                      <span style={{ fontSize: 12.5, fontWeight: 700, color: '#334155' }}>
+                      <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--dm-text-secondary)' }}>
                         {activeList.length > 0
                           ? `${activeList.length} đang tác chiến • ${historyList.length} lịch sử`
                           : `Tổng cộng ${allList.length} nhiệm vụ đã tiếp nhận`}
@@ -3057,9 +3494,9 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                           alignItems: 'center',
                           gap: 6,
                           fontSize: 12,
-                          color: '#0284C7',
-                          borderColor: '#BAE6FD',
-                          background: '#F0F9FF',
+                          color: 'var(--dm-blue-text)',
+                          borderColor: 'var(--dm-blue-border)',
+                          background: 'var(--dm-blue-bg)',
                         }}
                       >
                         <ExternalLink size={12} />
@@ -3091,7 +3528,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                                     {isSupplyMission ? <Package size={12} /> : <Radio size={12} />}
                                     <span>{mission.sosCode}</span>
                                   </span>
-                                  <span style={{ fontSize: 13.5, fontWeight: 700, color: '#0F172A' }}>
+                                  <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--dm-text-strong)' }}>
                                     {mission.missionType}
                                     {compactMetric ? ` (${compactMetric})` : ''}
                                   </span>
@@ -3106,13 +3543,13 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                               </div>
 
                               {summaryText && (
-                                <p style={{ margin: 0, fontSize: 12.5, color: '#1E293B', lineHeight: 1.45 }}>
+                                <p style={{ margin: 0, fontSize: 12.5, color: 'var(--dm-text-body)', lineHeight: 1.45 }}>
                                   {summaryText}
                                 </p>
                               )}
 
                               {mission.location && (
-                                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 5, fontSize: 12.5, color: '#334155' }}>
+                                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 5, fontSize: 12.5, color: 'var(--dm-text-secondary)' }}>
                                   <MapPin size={13} color="#0284C7" style={{ marginTop: 2, flexShrink: 0 }} />
                                   <span>{mission.location}</span>
                                 </div>
@@ -3152,7 +3589,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                     {historyList.length > 0 && (
                       <div className="mission-history-shell">
                         <div className="mission-history-shell-header">
-                          <span style={{ fontSize: 12, fontWeight: 700, color: '#334155' }}>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--dm-text-secondary)' }}>
                             Lịch sử nhiệm vụ ({filteredHistory.length})
                           </span>
                           {cancelledCount > 0 && (
@@ -3280,19 +3717,19 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
               {detailActiveTab === 'history' && (
                 <>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: 13, fontWeight: 800, color: '#0F172A', textTransform: 'uppercase' }}>
+                    <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--dm-text-strong)', textTransform: 'uppercase' }}>
                       Nhật ký sự kiện &amp; Thay đổi biên chế
                     </span>
-                    <span style={{ fontSize: 12, color: '#64748B' }}>Dòng thời gian tác chiến</span>
+                    <span style={{ fontSize: 12, color: 'var(--dm-text-muted)' }}>Dòng thời gian tác chiến</span>
                   </div>
 
                   {selectedTeamDetail.activityLogs.length === 0 ? (
                     <div className="operations-empty-state" style={{ padding: '30px 20px' }}>
                       <Clock size={32} color="#94A3B8" />
-                      <p style={{ margin: '8px 0 0', fontSize: 14, fontWeight: 700, color: '#0F172A' }}>
+                      <p style={{ margin: '8px 0 0', fontSize: 14, fontWeight: 700, color: 'var(--dm-text-strong)' }}>
                         Chưa có nhật ký hoạt động
                       </p>
-                      <p style={{ margin: 0, fontSize: 12.5, color: '#64748B' }}>
+                      <p style={{ margin: 0, fontSize: 12.5, color: 'var(--dm-text-muted)' }}>
                         Các sự kiện biên chế lực lượng và điều động sẽ được ghi nhận tại đây khi có phát sinh.
                       </p>
                     </div>
@@ -3314,72 +3751,9 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                 </>
               )}
             </div>
-
-            {/* Drawer Footer */}
-            <div className="team-drawer-footer">
-              <span style={{ fontSize: 12, color: '#64748B', fontWeight: 600 }}>
-                Mã đội: {selectedTeamDetail._id} • Cập nhật lúc{' '}
-                {selectedTeamDetail.updatedAt
-                  ? new Date(selectedTeamDetail.updatedAt).toLocaleTimeString('vi-VN')
-                  : new Date().toLocaleTimeString('vi-VN')}
-              </span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                {selectedTeamDetail.status === 'ACTIVE' ? (
-                  <button
-                    type="button"
-                    className="coordination-action-btn outline"
-                    onClick={() => handleUpdateTeamStatus(selectedTeamDetail._id, 'INACTIVE')}
-                    disabled={actionInProgress === selectedTeamDetail._id}
-                    title="Tạm ngưng hoạt động của đội"
-                    style={{ color: '#DC2626', borderColor: '#FECACA', background: '#FFFFFF' }}
-                  >
-                    <span>Tạm dừng đội</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="coordination-action-btn outline"
-                    onClick={() => handleUpdateTeamStatus(selectedTeamDetail._id, 'ACTIVE')}
-                    disabled={actionInProgress === selectedTeamDetail._id}
-                    title="Kích hoạt lại đội sẵn sàng tác chiến"
-                    style={{ color: '#16A34A', borderColor: '#BBF7D0', background: '#F0FDF4' }}
-                  >
-                    <span>Kích hoạt lại</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="coordination-action-btn outline"
-                  onClick={() => handleOpenEditTeamModal(selectedTeamDetail)}
-                  style={{ color: '#0284C7', borderColor: '#BAE6FD', background: '#F0F9FF' }}
-                  title="Chỉnh sửa thông tin, chuyên môn tác chiến và trụ sở của đội"
-                >
-                  <Wrench size={14} />
-                  <span>Sửa đội</span>
-                </button>
-                <button
-                  type="button"
-                  className="coordination-action-btn outline"
-                  onClick={() => handleDeleteTeam(selectedTeamDetail)}
-                  disabled={actionInProgress === selectedTeamDetail._id}
-                  title="Giải thể và xóa đội cứu hộ này"
-                  style={{ color: '#DC2626', borderColor: '#FECACA', background: '#FEF2F2' }}
-                >
-                  <Trash2 size={14} />
-                  <span>Xóa đội</span>
-                </button>
-                <button
-                  type="button"
-                  className="coordination-action-btn primary"
-                  onClick={handleCloseTeamDetail}
-                >
-                  Đóng
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+          )
+        )}
+      </DetailSheet>
 
       {/* ======================================================== */}
       {/* 6. MODAL TẠO ĐỘI CỨU HỘ MỚI                             */}
@@ -3397,10 +3771,10 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                   <PlusCircle size={20} />
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0F172A' }}>
+                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--dm-text-strong)' }}>
                     Thêm Đội Cứu Hộ Địa Phương Mới
                   </h3>
-                  <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748B' }}>
+                  <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--dm-text-muted)' }}>
                     Thiết lập lực lượng cứu nạn và phân công chỉ huy
                   </p>
                 </div>
@@ -3418,7 +3792,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
             <form onSubmit={handleCreateTeamSubmit}>
               <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 14, maxHeight: '72vh', overflowY: 'auto' }}>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 700, color: '#0F172A', display: 'block', marginBottom: 5 }}>
+                  <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--dm-text-strong)', display: 'block', marginBottom: 5 }}>
                     Tên Đội Cứu Hộ *
                   </label>
                   <input
@@ -3430,7 +3804,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                     style={{
                       width: '100%',
                       padding: '8px 12px',
-                      border: '1px solid #CBD5E1',
+                      border: '1px solid var(--dm-border-strong)',
                       borderRadius: 6,
                       fontSize: 13,
                       outline: 'none',
@@ -3440,7 +3814,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: 12 }}>
                   <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: '#0F172A', display: 'block', marginBottom: 5 }}>
+                    <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--dm-text-strong)', display: 'block', marginBottom: 5 }}>
                       Chuyên Môn Tác Chiến *
                     </label>
                     <select
@@ -3451,12 +3825,12 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                         height: 36,
                         boxSizing: 'border-box',
                         padding: '7px 12px',
-                        border: '1px solid #CBD5E1',
+                        border: '1px solid var(--dm-border-strong)',
                         borderRadius: 6,
                         fontSize: 13,
                         lineHeight: 1.4,
                         outline: 'none',
-                        background: '#FFFFFF',
+                        background: 'var(--dm-surface)',
                       }}
                     >
                       <option value="WATER_RESCUE">Đội cứu hộ đường thủy</option>
@@ -3470,7 +3844,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                   </div>
 
                   <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: '#0F172A', display: 'block', marginBottom: 5 }}>
+                    <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--dm-text-strong)', display: 'block', marginBottom: 5 }}>
                       Địa Bàn Phụ Trách
                     </label>
                     <input
@@ -3481,12 +3855,12 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                       style={{
                         width: '100%',
                         padding: '8px 12px',
-                        border: '1px solid #CBD5E1',
+                        border: '1px solid var(--dm-border-strong)',
                         borderRadius: 6,
                         fontSize: 13,
                         outline: 'none',
-                        background: !isAdmin ? '#F8FAFC' : '#FFFFFF',
-                        color: !isAdmin ? '#64748B' : '#0F172A',
+                        background: !isAdmin ? 'var(--dm-surface-subtle)' : 'var(--dm-surface)',
+                        color: !isAdmin ? 'var(--dm-text-muted)' : 'var(--dm-text-strong)',
                       }}
                     />
                   </div>
@@ -3495,10 +3869,10 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                 <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: 12 }}>
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
-                      <label style={{ fontSize: 12, fontWeight: 700, color: '#0F172A' }}>
+                      <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--dm-text-strong)' }}>
                         Chỉ Huy Đội Trưởng *
                       </label>
-                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: '#0284C7', cursor: 'pointer', fontWeight: 600 }}>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: 'var(--dm-blue-text)', cursor: 'pointer', fontWeight: 600 }}>
                         <input
                           type="checkbox"
                           checked={filterSameCommuneOnly}
@@ -3535,12 +3909,12 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                         height: 36,
                         boxSizing: 'border-box',
                         padding: '7px 12px',
-                        border: '1px solid #CBD5E1',
+                        border: '1px solid var(--dm-border-strong)',
                         borderRadius: 6,
                         fontSize: 13,
                         lineHeight: 1.4,
-                        background: '#FFFFFF',
-                        color: selectedLeaderId ? '#0F172A' : '#64748B',
+                        background: 'var(--dm-surface)',
+                        color: selectedLeaderId ? 'var(--dm-text-strong)' : 'var(--dm-text-muted)',
                       }}
                       options={[
                         { value: '', label: '-- Chọn Cứu hộ viên --' },
@@ -3558,7 +3932,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                   </div>
 
                   <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: '#0F172A', display: 'block', marginBottom: 5 }}>
+                    <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--dm-text-strong)', display: 'block', marginBottom: 5 }}>
                       Số Điện Thoại Trực Ban *
                     </label>
                     <input
@@ -3570,12 +3944,12 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                       style={{
                         width: '100%',
                         padding: '8px 12px',
-                        border: '1px solid #CBD5E1',
+                        border: '1px solid var(--dm-border-strong)',
                         borderRadius: 6,
                         fontSize: 13,
                         outline: 'none',
-                        background: newTeamPhone ? '#F0F9FF' : '#FFFFFF',
-                        color: '#0F172A',
+                        background: newTeamPhone ? 'var(--dm-blue-bg)' : 'var(--dm-surface)',
+                        color: 'var(--dm-text-strong)',
                         fontWeight: newTeamPhone ? 700 : 400,
                       }}
                     />
@@ -3585,7 +3959,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                   <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: '#0F172A', display: 'block', marginBottom: 5 }}>
+                    <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--dm-text-strong)', display: 'block', marginBottom: 5 }}>
                       Trụ Sở / Điểm Tập Kết
                     </label>
                     <input
@@ -3596,7 +3970,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                       style={{
                         width: '100%',
                         padding: '8px 12px',
-                        border: '1px solid #CBD5E1',
+                        border: '1px solid var(--dm-border-strong)',
                         borderRadius: 6,
                         fontSize: 13,
                         outline: 'none',
@@ -3605,7 +3979,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                   </div>
 
                   <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: '#0F172A', display: 'block', marginBottom: 5 }}>
+                    <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--dm-text-strong)', display: 'block', marginBottom: 5 }}>
                       Quân Số Biên Chế
                     </label>
                     <input
@@ -3617,7 +3991,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                       style={{
                         width: '100%',
                         padding: '8px 12px',
-                        border: '1px solid #CBD5E1',
+                        border: '1px solid var(--dm-border-strong)',
                         borderRadius: 6,
                         fontSize: 13,
                         outline: 'none',
@@ -3630,8 +4004,8 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
               <div
                 style={{
                   padding: '14px 24px',
-                  borderTop: '1px solid #E2E8F0',
-                  background: '#F8FAFC',
+                  borderTop: '1px solid var(--dm-border)',
+                  background: 'var(--dm-surface-subtle)',
                   display: 'flex',
                   justifyContent: 'flex-end',
                   gap: 10,
@@ -3657,284 +4031,6 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
       )}
 
       {/* ======================================================== */}
-      {/* MODAL CHỈNH SỬA THÔNG TIN ĐỘI CỨU HỘ                     */}
-      {/* ======================================================== */}
-      {isEditTeamModalOpen && selectedTeamDetail && (
-        <div className="executive-modal-backdrop" onClick={() => !isSavingEditTeam && setIsEditTeamModalOpen(false)}>
-          <div
-            className="executive-modal-card"
-            style={{ maxWidth: 640, width: '92%' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="executive-modal-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div className="executive-icon-squircle" style={{ background: '#E0F2FE', color: '#0284C7' }}>
-                  <Wrench size={20} />
-                </div>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0F172A' }}>
-                    Chỉnh Sửa Thông Tin Đội Cứu Hộ
-                  </h3>
-                  <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748B' }}>
-                    Cập nhật tên đội, chuyên môn tác chiến, chỉ huy và điểm tập kết
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                className="executive-toggle-btn"
-                onClick={() => setIsEditTeamModalOpen(false)}
-                disabled={isSavingEditTeam}
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveEditTeam}>
-              <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 14, maxHeight: '72vh', overflowY: 'auto' }}>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700, color: '#0F172A', display: 'block', marginBottom: 5 }}>
-                    Tên Đội Cứu Hộ *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={editTeamName}
-                    onChange={(e) => setEditTeamName(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '8px 12px',
-                      border: '1px solid #CBD5E1',
-                      borderRadius: 6,
-                      fontSize: 13,
-                      outline: 'none',
-                    }}
-                  />
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: '#0F172A', display: 'block', marginBottom: 5 }}>
-                      Chuyên Môn Tác Chiến *
-                    </label>
-                    <select
-                      value={editTeamSpec}
-                      onChange={(e) => setEditTeamSpec(e.target.value as RescueSpecialization)}
-                      style={{
-                        width: '100%',
-                        height: 38,
-                        boxSizing: 'border-box',
-                        padding: '8px 12px',
-                        border: '1px solid #CBD5E1',
-                        borderRadius: 6,
-                        fontSize: 13,
-                        outline: 'none',
-                        background: '#FFFFFF',
-                      }}
-                    >
-                      <option value="WATER_RESCUE">Đội cứu hộ đường thủy</option>
-                      <option value="EVACUATION">Đội sơ tán dân</option>
-                      <option value="MEDICAL_RESCUE">Đội y tế</option>
-                      <option value="LOGISTICS">Đội hậu cần</option>
-                      <option value="SEARCH_RESCUE">Đội tìm kiếm cứu nạn</option>
-                      <option value="COMMUNICATION">Đội thông tin liên lạc</option>
-                      <option value="SECURITY">Đội an ninh</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: '#0F172A', display: 'block', marginBottom: 5 }}>
-                      Địa Bàn Phụ Trách
-                    </label>
-                    <input
-                      type="text"
-                      disabled
-                      value={selectedTeamDetail.areaName || 'Địa bàn phụ trách'}
-                      style={{
-                        width: '100%',
-                        height: 38,
-                        boxSizing: 'border-box',
-                        padding: '8px 12px',
-                        border: '1px solid #E2E8F0',
-                        borderRadius: 6,
-                        fontSize: 13,
-                        background: '#F8FAFC',
-                        color: '#64748B',
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: '#0F172A', display: 'block', marginBottom: 5 }}>
-                      Chỉ Huy Đội Trưởng
-                    </label>
-                    <select
-                      value={editTeamLeader}
-                      onChange={(e) => {
-                        const newLId = e.target.value;
-                        setEditTeamLeader(newLId);
-                        const cand = leaderCandidates.find((c) => c.id === newLId);
-                        if (cand) {
-                          setEditTeamPhone(cand.phone);
-                        }
-                      }}
-                      style={{
-                        width: '100%',
-                        height: 38,
-                        boxSizing: 'border-box',
-                        padding: '8px 12px',
-                        border: '1px solid #CBD5E1',
-                        borderRadius: 6,
-                        fontSize: 13,
-                        outline: 'none',
-                        background: '#FFFFFF',
-                      }}
-                    >
-                      <option value="">-- Giữ nguyên chỉ huy hiện tại --</option>
-                      {selectedTeamDetail.leaderId && (
-                        <option value={String(typeof selectedTeamDetail.leaderId === 'object' ? (selectedTeamDetail.leaderId as any)._id : selectedTeamDetail.leaderId)}>
-                          ⭐ {selectedTeamDetail.leaderName} (Đội trưởng hiện tại)
-                        </option>
-                      )}
-                      {displayedLeaderCandidates
-                        .filter((c) => c.id !== String(typeof selectedTeamDetail.leaderId === 'object' ? (selectedTeamDetail.leaderId as any)._id : selectedTeamDetail.leaderId))
-                        .map((cand) => (
-                          <option
-                            key={cand.id}
-                            value={cand.id}
-                            disabled={!!cand.assignedTeamName && cand.assignedTeamName !== selectedTeamDetail.name}
-                          >
-                            {cand.fullName} {cand.assignedTeamName && cand.assignedTeamName !== selectedTeamDetail.name ? `(⚠️ Đã thuộc: ${cand.assignedTeamName})` : ''}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 700, color: '#0F172A', display: 'block', marginBottom: 5 }}>
-                      Số Điện Thoại Trực Ban
-                    </label>
-                    <input
-                      type="tel"
-                      value={editTeamPhone}
-                      onChange={(e) => setEditTeamPhone(e.target.value)}
-                      placeholder="Số điện thoại liên hệ trực ban"
-                      style={{
-                        width: '100%',
-                        height: 38,
-                        boxSizing: 'border-box',
-                        padding: '8px 12px',
-                        border: '1px solid #CBD5E1',
-                        borderRadius: 6,
-                        fontSize: 13,
-                        outline: 'none',
-                        background: editTeamPhone ? '#F0F9FF' : '#FFFFFF',
-                        fontWeight: editTeamPhone ? 700 : 400,
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700, color: '#0F172A', display: 'block', marginBottom: 5 }}>
-                    Trụ Sở Trực Chiến / Điểm Tập Kết
-                  </label>
-                  <input
-                    type="text"
-                    value={editTeamHeadquarters}
-                    onChange={(e) => setEditTeamHeadquarters(e.target.value)}
-                    placeholder="VD: Ban Chỉ Huy PCTT Xã, Nhà văn hóa cộng đồng..."
-                    style={{
-                      width: '100%',
-                      padding: '8px 12px',
-                      border: '1px solid #CBD5E1',
-                      borderRadius: 6,
-                      fontSize: 13,
-                      outline: 'none',
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700, color: '#0F172A', display: 'block', marginBottom: 5 }}>
-                    Phân Vùng / Ghi Chú Phụ Trách Cụ Thể
-                  </label>
-                  <input
-                    type="text"
-                    value={editTeamSector}
-                    onChange={(e) => setEditTeamSector(e.target.value)}
-                    placeholder="VD: Phụ trách khu vực hạ lưu sông, vùng trũng ven đê..."
-                    style={{
-                      width: '100%',
-                      padding: '8px 12px',
-                      border: '1px solid #CBD5E1',
-                      borderRadius: 6,
-                      fontSize: 13,
-                      outline: 'none',
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div
-                style={{
-                  padding: '16px 24px',
-                  background: '#F8FAFC',
-                  borderTop: '1px solid #E2E8F0',
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  gap: 10,
-                  borderRadius: '0 0 12px 12px',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setIsEditTeamModalOpen(false)}
-                  disabled={isSavingEditTeam}
-                  style={{
-                    padding: '8px 16px',
-                    borderRadius: 6,
-                    fontSize: 13,
-                    fontWeight: 600,
-                    border: '1px solid #CBD5E1',
-                    background: '#FFFFFF',
-                    color: '#475569',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingEditTeam}
-                  style={{
-                    padding: '8px 18px',
-                    borderRadius: 6,
-                    fontSize: 13,
-                    fontWeight: 700,
-                    border: 'none',
-                    background: '#0284C7',
-                    color: '#FFFFFF',
-                    cursor: isSavingEditTeam ? 'not-allowed' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    boxShadow: '0 1px 2px rgba(2, 132, 199, 0.25)',
-                  }}
-                >
-                  {isSavingEditTeam ? <Loader2 size={14} className="ra-spin" /> : <CheckCircle2 size={14} />}
-                  <span>{isSavingEditTeam ? 'Đang lưu...' : 'Lưu thay đổi'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ======================================================== */}
       {/* MODAL XÁC NHẬN GIẢI THỂ / XÓA ĐỘI CỨU HỘ               */}
       {/* ======================================================== */}
       {teamToDelete && (
@@ -3947,7 +4043,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
             <div
               style={{
                 padding: '20px 24px 16px',
-                borderBottom: '1px solid #F1F5F9',
+                borderBottom: '1px solid var(--dm-border)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: 12,
@@ -3958,21 +4054,21 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                   width: 42,
                   height: 42,
                   borderRadius: 10,
-                  background: '#FEF2F2',
+                  background: 'var(--dm-red-bg)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  color: '#DC2626',
+                  color: 'var(--dm-red-text)',
                   flexShrink: 0,
                 }}
               >
                 <AlertTriangle size={22} />
               </div>
               <div style={{ flex: 1 }}>
-                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0F172A' }}>
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--dm-text-strong)' }}>
                   Xác nhận giải thể đội cứu hộ
                 </h3>
-                <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748B' }}>
+                <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--dm-text-muted)' }}>
                   Thao tác này sẽ xóa đội khỏi danh sách tác chiến
                 </p>
               </div>
@@ -3987,14 +4083,14 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
             </div>
 
             <div style={{ padding: '20px 24px' }}>
-              <p style={{ margin: '0 0 14px', fontSize: 13.5, color: '#334155', lineHeight: 1.5 }}>
-                Bạn có chắc chắn muốn giải thể và xóa đội <strong style={{ color: '#0F172A' }}>"{teamToDelete.name}"</strong> khỏi hệ thống không?
+              <p style={{ margin: '0 0 14px', fontSize: 13.5, color: 'var(--dm-text-secondary)', lineHeight: 1.5 }}>
+                Bạn có chắc chắn muốn giải thể và xóa đội <strong style={{ color: 'var(--dm-text-strong)' }}>"{teamToDelete.name}"</strong> khỏi hệ thống không?
               </p>
 
               <div
                 style={{
-                  background: '#FFFBEB',
-                  border: '1px solid #FDE68A',
+                  background: 'var(--dm-amber-bg)',
+                  border: '1px solid var(--dm-amber-border)',
                   borderRadius: 8,
                   padding: '10px 14px',
                   display: 'flex',
@@ -4003,7 +4099,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                 }}
               >
                 <Info size={16} color="#D97706" style={{ marginTop: 2, flexShrink: 0 }} />
-                <span style={{ fontSize: 12, color: '#92400E', lineHeight: 1.45 }}>
+                <span style={{ fontSize: 12, color: 'var(--dm-amber-text)', lineHeight: 1.45 }}>
                   <strong>Lưu ý:</strong> Mọi phương tiện trực thuộc (nếu có) sẽ được tự động thu hồi về <strong>Kho dự trữ địa phương</strong> để tiếp tục sẵn sàng điều phối.
                 </span>
               </div>
@@ -4012,8 +4108,8 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
             <div
               style={{
                 padding: '14px 24px',
-                borderTop: '1px solid #F1F5F9',
-                background: '#F8FAFC',
+                borderTop: '1px solid var(--dm-border)',
+                background: 'var(--dm-surface-subtle)',
                 display: 'flex',
                 justifyContent: 'flex-end',
                 gap: 10,
@@ -4059,117 +4155,21 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
       )}
 
       {/* ======================================================== */}
-      {/* 7. MODAL THẨM ĐỊNH CHI TIẾT HỒ SƠ CỨU HỘ VIÊN (ADMIN)   */}
+      {/* 7. SIDE SHEET CHI TIẾT HỒ SƠ CỨU HỘ VIÊN (CHRONICLE)    */}
       {/* ======================================================== */}
-      {selectedApplicantDetail && (
-        <div className="executive-modal-backdrop" onClick={() => setSelectedApplicantDetail(null)}>
-          <div
-            className="executive-modal-card"
-            style={{ maxWidth: 640, width: '92%' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="executive-modal-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <div className="applicant-avatar" style={{ width: 44, height: 44, fontSize: 16 }}>
-                  {(selectedApplicantDetail.fullName || 'CH')[0]?.toUpperCase()}
-                </div>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0F172A' }}>
-                    {selectedApplicantDetail.fullName || 'Người dân đăng ký'}
-                  </h3>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
-                    <span
-                      className={`rescuer-status-badge ${selectedApplicantDetail.rescuer?.verificationStatus === 'VERIFIED'
-                        ? 'available'
-                        : 'busy'
-                        }`}
-                    >
-                      {selectedApplicantDetail.rescuer?.verificationStatus === 'VERIFIED'
-                        ? 'Đã duyệt chính thức'
-                        : 'Đang chờ thẩm định'}
-                    </span>
-                    <span style={{ fontSize: 12, color: '#64748B' }}>
-                      ID: {selectedApplicantDetail._id?.slice(-8)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                className="executive-toggle-btn"
-                onClick={() => setSelectedApplicantDetail(null)}
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div className="dossier-card">
-                <div className="dossier-card-title">
-                  <CreditCard size={14} color="#0284C7" />
-                  <span>Thông Tin Định Danh</span>
-                </div>
-                <div className="dossier-item">
-                  <span className="dossier-item-label">Số CCCD</span>
-                  <span className="dossier-item-value">{selectedApplicantDetail.rescuer?.idNumber || 'Chưa cung cấp'}</span>
-                </div>
-                <div className="dossier-item">
-                  <span className="dossier-item-label">Số điện thoại</span>
-                  <span className="dossier-item-value">{selectedApplicantDetail.phone || 'Chưa cung cấp'}</span>
-                </div>
-                <div className="dossier-item">
-                  <span className="dossier-item-label">Địa bàn đăng ký</span>
-                  <span className="dossier-item-value">
-                    {selectedApplicantDetail.rescuer?.areaName || selectedApplicantDetail.address || 'Chưa cung cấp'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div
-              style={{
-                padding: '14px 24px',
-                borderTop: '1px solid #E2E8F0',
-                background: '#F8FAFC',
-                display: 'flex',
-                justifyContent: 'space-between',
-                borderBottomLeftRadius: 16,
-                borderBottomRightRadius: 16,
-              }}
-            >
-              <button
-                type="button"
-                className="coordination-action-btn outline"
-                onClick={() => setSelectedApplicantDetail(null)}
-              >
-                Đóng
-              </button>
-
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button
-                  type="button"
-                  className="coordination-action-btn danger-outline"
-                  onClick={() => handleVerifyRescuer(selectedApplicantDetail._id, 'REJECTED')}
-                  disabled={verifyingId === selectedApplicantDetail._id}
-                >
-                  <X size={13} />
-                  <span>Từ chối</span>
-                </button>
-                <button
-                  type="button"
-                  className="coordination-action-btn success"
-                  onClick={() => handleVerifyRescuer(selectedApplicantDetail._id, 'VERIFIED')}
-                  disabled={verifyingId === selectedApplicantDetail._id}
-                >
-                  <Check size={13} />
-                  <span>Phê duyệt</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <UserDetailSheet
+        variant="rescuer"
+        record={selectedApplicantDetail}
+        busy={Boolean(selectedApplicantDetail && verifyingId === selectedApplicantDetail._id)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedApplicantDetail(null);
+        }}
+        onOpenFullPage={(rec) => {
+          setSelectedApplicantDetail(null);
+          setFullPageApplicantId(rec._id);
+        }}
+        onVerifyRescuer={(id, st) => void handleVerifyRescuer(id, st)}
+      />
 
       {/* ======================================================== */}
       {/* MODAL DUYỆT YÊU CẦU XIN GIA NHẬP ĐỘI CỨU HỘ           */}
@@ -4183,14 +4183,14 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
           >
             <div className="executive-modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div style={{ width: 38, height: 38, borderRadius: 10, background: '#FEF3C7', color: '#D97706', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, background: 'var(--dm-amber-bg)', color: 'var(--dm-amber-text)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <UserCheck size={20} />
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0F172A' }}>
+                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--dm-text-strong)' }}>
                     Yêu cầu xin gia nhập Đội cứu hộ trên địa bàn
                   </h3>
-                  <div style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>
+                  <div style={{ fontSize: 12, color: 'var(--dm-text-muted)', marginTop: 2 }}>
                     Thẩm định và xét duyệt đơn xin gia nhập của người cứu trợ vào các đội cứu hộ trực thuộc
                   </div>
                 </div>
@@ -4206,9 +4206,9 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
 
             <div style={{ padding: '16px 24px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 12 }}>
               {allPendingJoinRequests.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '40px 20px', color: '#64748B' }}>
+                <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--dm-text-muted)' }}>
                   <CheckCircle2 size={42} color="#16A34A" style={{ margin: '0 auto 12px' }} />
-                  <div style={{ fontSize: 15, fontWeight: 700, color: '#0F172A' }}>
+                  <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--dm-text-strong)' }}>
                     Không có yêu cầu nào đang chờ phê duyệt
                   </div>
                   <div style={{ fontSize: 13, marginTop: 4 }}>
@@ -4220,8 +4220,8 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                   <div
                     key={`${req.teamId}-${req.rescuerId}`}
                     style={{
-                      background: '#FFFFFF',
-                      border: '1px solid #E2E8F0',
+                      background: 'var(--dm-surface)',
+                      border: '1px solid var(--dm-border)',
                       borderRadius: 12,
                       padding: 16,
                       display: 'flex',
@@ -4234,13 +4234,13 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                     <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: 1 }}>
                       <div
                         className="applicant-avatar"
-                        style={{ width: 44, height: 44, fontSize: 16, background: '#FEF3C7', color: '#B45309', border: '1px solid #FDE68A' }}
+                        style={{ width: 44, height: 44, fontSize: 16, background: 'var(--dm-amber-bg)', color: 'var(--dm-amber-text)', border: '1px solid var(--dm-amber-border)' }}
                       >
                         {req.fullName[0]?.toUpperCase() || 'U'}
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <span style={{ fontWeight: 800, fontSize: 14.5, color: '#0F172A' }}>
+                          <span style={{ fontWeight: 800, fontSize: 14.5, color: 'var(--dm-text-strong)' }}>
                             {req.fullName}
                           </span>
                           <span className={`verification-status-pill ${req.isVerified ? 'verified' : 'unverified'}`}>
@@ -4249,14 +4249,14 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                           </span>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, color: '#64748B', flexWrap: 'wrap' }}>
-                          <span>SĐT: <strong style={{ color: '#0284C7' }}>{req.phone || 'Chưa cập nhật'}</strong></span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, color: 'var(--dm-text-muted)', flexWrap: 'wrap' }}>
+                          <span>SĐT: <strong style={{ color: 'var(--dm-blue-text)' }}>{req.phone || 'Chưa cập nhật'}</strong></span>
                           {req.email && <span>• Email: <strong>{req.email}</strong></span>}
                           {req.joinedAt && <span>• Ngày gửi: <strong>{req.joinedAt}</strong></span>}
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2, flexWrap: 'wrap' }}>
-                          <span style={{ fontSize: 12, fontWeight: 700, color: '#334155' }}>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--dm-text-secondary)' }}>
                             Nguyện vọng gia nhập:
                           </span>
                           <span
@@ -4264,9 +4264,9 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: 4,
-                              background: '#EFF6FF',
-                              border: '1px solid #BFDBFE',
-                              color: '#1D4ED8',
+                              background: 'var(--dm-blue-bg)',
+                              border: '1px solid var(--dm-blue-border)',
+                              color: 'var(--dm-blue-text)',
                               padding: '2px 8px',
                               borderRadius: 6,
                               fontSize: 12,
@@ -4280,13 +4280,13 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
 
                         {req.skills && req.skills.length > 0 && (
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2, flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: 11.5, color: '#64748B', fontWeight: 600 }}>Kỹ năng:</span>
+                            <span style={{ fontSize: 11.5, color: 'var(--dm-text-muted)', fontWeight: 600 }}>Kỹ năng:</span>
                             {req.skills.map((skill, sIdx) => (
                               <span
                                 key={sIdx}
                                 style={{
-                                  background: '#F1F5F9',
-                                  color: '#475569',
+                                  background: 'var(--dm-surface-muted)',
+                                  color: 'var(--dm-text-secondary)',
                                   fontSize: 11,
                                   fontWeight: 600,
                                   padding: '1px 6px',
@@ -4337,8 +4337,8 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
             <div
               style={{
                 padding: '12px 24px',
-                borderTop: '1px solid #E2E8F0',
-                background: '#F8FAFC',
+                borderTop: '1px solid var(--dm-border)',
+                background: 'var(--dm-surface-subtle)',
                 display: 'flex',
                 justifyContent: 'flex-end',
                 borderBottomLeftRadius: 16,
@@ -4377,22 +4377,22 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                     width: 40,
                     height: 40,
                     borderRadius: 10,
-                    background: '#EFF6FF',
+                    background: 'var(--dm-blue-bg)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    color: '#0284C7',
+                    color: 'var(--dm-blue-text)',
                     flexShrink: 0,
                   }}
                 >
                   <UserPlus size={22} />
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0F172A' }}>
+                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--dm-text-strong)' }}>
                     Kết nạp thành viên vào đội cứu hộ
                   </h3>
-                  <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748B' }}>
-                    Đội: <strong style={{ color: '#0F172A' }}>{selectedTeamDetail.name}</strong>
+                  <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--dm-text-muted)' }}>
+                    Đội: <strong style={{ color: 'var(--dm-text-strong)' }}>{selectedTeamDetail.name}</strong>
                   </p>
                 </div>
               </div>
@@ -4409,8 +4409,8 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
             <form onSubmit={handleAddMemberSubmit}>
               <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: '#334155', marginBottom: 6 }}>
-                    Chọn Cứu hộ viên kết nạp <span style={{ color: '#DC2626' }}>*</span>
+                  <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--dm-text-secondary)', marginBottom: 6 }}>
+                    Chọn Cứu hộ viên kết nạp <span style={{ color: 'var(--dm-red-text)' }}>*</span>
                   </label>
                   <SearchableSelect
                     ariaLabel="Chọn Cứu hộ viên kết nạp"
@@ -4423,10 +4423,10 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                       width: '100%',
                       padding: '10px 12px',
                       borderRadius: 8,
-                      border: '1px solid #CBD5E1',
+                      border: '1px solid var(--dm-border-strong)',
                       fontSize: 13,
-                      color: '#0F172A',
-                      background: '#FFFFFF',
+                      color: 'var(--dm-text-strong)',
+                      background: 'var(--dm-surface)',
                     }}
                     options={[
                       { value: '', label: '-- Chọn cứu hộ viên sẵn sàng --' },
@@ -4439,7 +4439,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                       })),
                     ]}
                   />
-                  <span style={{ fontSize: 11.5, color: '#64748B', marginTop: 4, display: 'block' }}>
+                  <span style={{ fontSize: 11.5, color: 'var(--dm-text-muted)', marginTop: 4, display: 'block' }}>
                     Danh sách hiển thị các Cứu hộ viên đã duyệt. Cứu hộ viên đã có đội sẽ bị khóa chọn.
                   </span>
                 </div>
@@ -4447,8 +4447,8 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                 {selectedTeamDetail.leaderId || selectedTeamDetail.detailedMembers.some((m) => m.role === 'LEADER') ? (
                   <div
                     style={{
-                      background: '#F8FAFC',
-                      border: '1px solid #E2E8F0',
+                      background: 'var(--dm-surface-subtle)',
+                      border: '1px solid var(--dm-border)',
                       borderRadius: 8,
                       padding: '10px 14px',
                       display: 'flex',
@@ -4458,20 +4458,20 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontSize: 12.5, fontWeight: 700, color: '#334155' }}>
+                      <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--dm-text-secondary)' }}>
                         Vai trò kết nạp:
                       </span>
                       <span className="member-role-badge member" style={{ fontSize: 11, padding: '3px 8px' }}>
                         Thành viên tác chiến
                       </span>
                     </div>
-                    <span style={{ fontSize: 12, color: '#64748B' }}>
-                      Đội trưởng hiện tại: <strong style={{ color: '#0F172A' }}>{selectedTeamDetail.leaderName || 'Đã có chỉ huy'}</strong>
+                    <span style={{ fontSize: 12, color: 'var(--dm-text-muted)' }}>
+                      Đội trưởng hiện tại: <strong style={{ color: 'var(--dm-text-strong)' }}>{selectedTeamDetail.leaderName || 'Đã có chỉ huy'}</strong>
                     </span>
                   </div>
                 ) : (
                   <div>
-                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: '#334155', marginBottom: 6 }}>
+                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--dm-text-secondary)', marginBottom: 6 }}>
                       Vai trò nhiệm vụ ban đầu
                     </label>
                     <select
@@ -4482,10 +4482,10 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                         width: '100%',
                         padding: '10px 12px',
                         borderRadius: 8,
-                        border: '1px solid #CBD5E1',
+                        border: '1px solid var(--dm-border-strong)',
                         fontSize: 13,
-                        color: '#0F172A',
-                        background: '#FFFFFF',
+                        color: 'var(--dm-text-strong)',
+                        background: 'var(--dm-surface)',
                         outline: 'none',
                       }}
                     >
@@ -4497,8 +4497,8 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
 
                 <div
                   style={{
-                    background: '#F0FDF4',
-                    border: '1px solid #BBF7D0',
+                    background: 'var(--dm-green-bg)',
+                    border: '1px solid var(--dm-green-border)',
                     borderRadius: 8,
                     padding: '10px 14px',
                     display: 'flex',
@@ -4507,7 +4507,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                   }}
                 >
                   <Info size={16} color="#16A34A" style={{ marginTop: 2, flexShrink: 0 }} />
-                  <span style={{ fontSize: 12, color: '#166534', lineHeight: 1.45 }}>
+                  <span style={{ fontSize: 12, color: 'var(--dm-green-text)', lineHeight: 1.45 }}>
                     <strong>Quy định tác chiến:</strong> Mỗi người chỉ được biên chế vào duy nhất 1 đội cứu hộ trong hệ thống để tránh chồng chéo nhiệm vụ và đảm bảo tính sẵn sàng cứu trợ tức thì.
                   </span>
                 </div>
@@ -4516,8 +4516,8 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
               <div
                 style={{
                   padding: '14px 24px',
-                  borderTop: '1px solid #F1F5F9',
-                  background: '#F8FAFC',
+                  borderTop: '1px solid var(--dm-border)',
+                  background: 'var(--dm-surface-subtle)',
                   display: 'flex',
                   justifyContent: 'flex-end',
                   gap: 10,
@@ -4577,22 +4577,22 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                     width: 40,
                     height: 40,
                     borderRadius: 10,
-                    background: '#FEF2F2',
+                    background: 'var(--dm-red-bg)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    color: '#DC2626',
+                    color: 'var(--dm-red-text)',
                     flexShrink: 0,
                   }}
                 >
                   <UserMinus size={22} />
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0F172A' }}>
+                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--dm-text-strong)' }}>
                     Xác nhận đưa nhân sự rời đội
                   </h3>
-                  <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748B' }}>
-                    Đội: <strong style={{ color: '#0F172A' }}>{memberToRemove.teamName}</strong>
+                  <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--dm-text-muted)' }}>
+                    Đội: <strong style={{ color: 'var(--dm-text-strong)' }}>{memberToRemove.teamName}</strong>
                   </p>
                 </div>
               </div>
@@ -4612,8 +4612,8 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                 selectedTeamDetail.detailedMembers.filter((m) => m.status !== 'PENDING').length > 1 ? (
                 <div
                   style={{
-                    background: '#FEF2F2',
-                    border: '1px solid #FECACA',
+                    background: 'var(--dm-red-bg)',
+                    border: '1px solid var(--dm-red-border)',
                     borderRadius: 8,
                     padding: '12px 14px',
                     marginBottom: 14,
@@ -4623,20 +4623,20 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                   }}
                 >
                   <AlertTriangle size={18} color="#DC2626" style={{ marginTop: 2, flexShrink: 0 }} />
-                  <div style={{ fontSize: 12.5, color: '#991B1B', lineHeight: 1.5 }}>
+                  <div style={{ fontSize: 12.5, color: 'var(--dm-red-text)', lineHeight: 1.5 }}>
                     <strong>Không thể xóa Đội trưởng:</strong> Đội hiện vẫn còn các thành viên khác. Quy định hệ thống yêu cầu bạn phải <strong>Bổ nhiệm Đội trưởng mới</strong> trước khi cho Đội trưởng hiện tại rời khỏi đội.
                   </div>
                 </div>
               ) : (
-                <p style={{ margin: '0 0 14px', fontSize: 13.5, color: '#334155', lineHeight: 1.5 }}>
-                  Bạn có chắc chắn muốn đưa cứu hộ viên <strong style={{ color: '#0F172A' }}>"{memberToRemove.rescuerName}"</strong> ra khỏi biên chế của đội <strong style={{ color: '#0F172A' }}>"{memberToRemove.teamName}"</strong> không?
+                <p style={{ margin: '0 0 14px', fontSize: 13.5, color: 'var(--dm-text-secondary)', lineHeight: 1.5 }}>
+                  Bạn có chắc chắn muốn đưa cứu hộ viên <strong style={{ color: 'var(--dm-text-strong)' }}>"{memberToRemove.rescuerName}"</strong> ra khỏi biên chế của đội <strong style={{ color: 'var(--dm-text-strong)' }}>"{memberToRemove.teamName}"</strong> không?
                 </p>
               )}
 
               <div
                 style={{
-                  background: '#FFFBEB',
-                  border: '1px solid #FDE68A',
+                  background: 'var(--dm-amber-bg)',
+                  border: '1px solid var(--dm-amber-border)',
                   borderRadius: 8,
                   padding: '10px 14px',
                   display: 'flex',
@@ -4645,7 +4645,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                 }}
               >
                 <Info size={16} color="#D97706" style={{ marginTop: 2, flexShrink: 0 }} />
-                <span style={{ fontSize: 12, color: '#92400E', lineHeight: 1.45 }}>
+                <span style={{ fontSize: 12, color: 'var(--dm-amber-text)', lineHeight: 1.45 }}>
                   Sau khi rời khỏi đội, cứu hộ viên này sẽ trở về trạng thái tự do và sẵn sàng để kết nạp vào đội cứu hộ khác khi cần.
                 </span>
               </div>
@@ -4654,8 +4654,8 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
             <div
               style={{
                 padding: '14px 24px',
-                borderTop: '1px solid #F1F5F9',
-                background: '#F8FAFC',
+                borderTop: '1px solid var(--dm-border)',
+                background: 'var(--dm-surface-subtle)',
                 display: 'flex',
                 justifyContent: 'flex-end',
                 gap: 10,
@@ -4726,22 +4726,22 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                     width: 40,
                     height: 40,
                     borderRadius: 10,
-                    background: '#FEF3C7',
+                    background: 'var(--dm-amber-bg)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    color: '#D97706',
+                    color: 'var(--dm-amber-text)',
                     flexShrink: 0,
                   }}
                 >
                   <Crown size={22} />
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0F172A' }}>
+                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--dm-text-strong)' }}>
                     Bổ nhiệm Đội trưởng chỉ huy
                   </h3>
-                  <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748B' }}>
-                    Đội: <strong style={{ color: '#0F172A' }}>{memberToPromote.teamName}</strong>
+                  <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--dm-text-muted)' }}>
+                    Đội: <strong style={{ color: 'var(--dm-text-strong)' }}>{memberToPromote.teamName}</strong>
                   </p>
                 </div>
               </div>
@@ -4756,14 +4756,14 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
             </div>
 
             <div style={{ padding: '20px 24px' }}>
-              <p style={{ margin: '0 0 14px', fontSize: 13.5, color: '#334155', lineHeight: 1.5 }}>
-                Bạn có chắc chắn muốn bổ nhiệm cứu hộ viên <strong style={{ color: '#0F172A' }}>"{memberToPromote.rescuerName}"</strong> làm <strong style={{ color: '#D97706' }}>Đội trưởng chỉ huy mới</strong> của đội không?
+              <p style={{ margin: '0 0 14px', fontSize: 13.5, color: 'var(--dm-text-secondary)', lineHeight: 1.5 }}>
+                Bạn có chắc chắn muốn bổ nhiệm cứu hộ viên <strong style={{ color: 'var(--dm-text-strong)' }}>"{memberToPromote.rescuerName}"</strong> làm <strong style={{ color: 'var(--dm-amber-text)' }}>Đội trưởng chỉ huy mới</strong> của đội không?
               </p>
 
               <div
                 style={{
-                  background: '#EFF6FF',
-                  border: '1px solid #BFDBFE',
+                  background: 'var(--dm-blue-bg)',
+                  border: '1px solid var(--dm-blue-border)',
                   borderRadius: 8,
                   padding: '10px 14px',
                   display: 'flex',
@@ -4772,7 +4772,7 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
                 }}
               >
                 <Info size={16} color="#2563EB" style={{ marginTop: 2, flexShrink: 0 }} />
-                <span style={{ fontSize: 12, color: '#1E40AF', lineHeight: 1.45 }}>
+                <span style={{ fontSize: 12, color: 'var(--dm-blue-text)', lineHeight: 1.45 }}>
                   Sau khi bổ nhiệm, cán bộ này sẽ chịu trách nhiệm chính tiếp nhận lệnh điều phối và phân công nhiệm vụ cho toàn đội. Đội trưởng hiện tại (nếu có) sẽ được chuyển về làm thành viên thường.
                 </span>
               </div>
@@ -4781,8 +4781,8 @@ export const RescuersView: React.FC<RescuersViewProps> = ({
             <div
               style={{
                 padding: '14px 24px',
-                borderTop: '1px solid #F1F5F9',
-                background: '#F8FAFC',
+                borderTop: '1px solid var(--dm-border)',
+                background: 'var(--dm-surface-subtle)',
                 display: 'flex',
                 justifyContent: 'flex-end',
                 gap: 10,

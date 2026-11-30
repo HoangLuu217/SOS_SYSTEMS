@@ -1,10 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { History, RefreshCw, Search, X, FileSpreadsheet, Download } from 'lucide-react';
+import { History, RefreshCw, Search, X, Download } from 'lucide-react';
 import type { AuditLogItem } from '@/types/dashboard';
 import type { User } from '@/types/auth';
 import { fetchAuditLogs } from '@/api';
 import { toast } from '@/components/common/toast';
+import {
+  ExcelExportButton,
+  TableBulkActionBar,
+  TableRowCheckbox,
+  TableSelectAllCheckbox,
+  useTableSelection,
+} from '@/components/common/TableBulkKit';
 import { exportAuditLogsToExcel } from './exportAuditLogsExcel';
+import { SyncLogoLoader } from '@/components/common/SyncLogoLoader';
 import './AuditLogsView.css';
 
 // Từ điển chuyển đổi các mã hành động thành nhãn tiếng Việt dễ hiểu
@@ -315,7 +323,7 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ user }) => {
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [auditRoleFilter, setAuditRoleFilter] = useState<'ALL' | 'CITIZEN' | 'RESCUER' | 'AUTHORITY' | 'ADMIN'>('ALL');
   const [auditSearchTerm, setAuditSearchTerm] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
 
   const loadLogs = async () => {
@@ -367,14 +375,18 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ user }) => {
     });
   }
 
+  const logSelection = useTableSelection(filteredLogs.map((l) => l._id));
+
   // Xử lý xuất file Excel đầy đủ cột hàng và định dạng chuẩn
-  const handleExportExcel = async (exportAll = false) => {
+  const handleExportExcel = async (exportAll = false, onlySelected = false) => {
     try {
       setExporting(true);
-      let logsToExport = filteredLogs;
+      let logsToExport = onlySelected
+        ? filteredLogs.filter((l) => logSelection.selectedIds.has(l._id))
+        : filteredLogs;
 
       // Nếu chọn xuất toàn bộ hoặc danh sách hiện tại chưa tải hết
-      if (exportAll || auditLogs.length === 0) {
+      if (!onlySelected && (exportAll || auditLogs.length === 0)) {
         toast.info('Đang tải đầy đủ dữ liệu nhật ký tác chiến...');
         const res = await fetchAuditLogs({ limit: 5000 });
         if (res.success && res.data?.logs) {
@@ -423,50 +435,26 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ user }) => {
         <div className="sos-view-card-header">
           <div className="sos-view-card-title">
             <History size={20} color="#eab308" />
-            <span>Nhật Ký &amp; Dòng Thời Gian Điều Hành Thực Địa</span>
+            <span>Nhật ký hoạt động</span>
             <span className="sos-badge verified" style={{ fontSize: '11px', marginLeft: '6px' }}>
-              {filteredLogs.length} / {totalCount} sự kiện
+              {filteredLogs.length} / {totalCount}
             </span>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            {/* Nút xuất file Excel */}
-            <button
-              type="button"
-              className="sos-btn-action"
-              style={{
-                backgroundColor: '#16a34a',
-                color: '#ffffff',
-                border: '1px solid #15803d',
-                fontWeight: 700,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                cursor: exporting ? 'not-allowed' : 'pointer',
-              }}
+            {/* Nút xuất file Excel đồng bộ */}
+            <ExcelExportButton
               onClick={() => handleExportExcel(false)}
-              disabled={exporting}
+              loading={exporting}
+              disabled={filteredLogs.length === 0}
               title={`Xuất ${filteredLogs.length} sự kiện nhật ký đang lọc ra file Excel (.xlsx)`}
-            >
-              <FileSpreadsheet size={15} className={exporting ? 'animate-spin' : ''} />
-              <span>{exporting ? 'Đang xuất Excel...' : 'Xuất file Excel'}</span>
-            </button>
+            />
 
             {/* Nút xuất tất cả khi đang có bộ lọc tìm kiếm */}
             {(filteredLogs.length !== totalCount || auditRoleFilter !== 'ALL' || Boolean(auditSearchTerm)) && (
               <button
                 type="button"
-                className="sos-btn-action"
-                style={{
-                  backgroundColor: '#0284c7',
-                  color: '#ffffff',
-                  border: '1px solid #0369a1',
-                  fontWeight: 600,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  cursor: exporting ? 'not-allowed' : 'pointer',
-                }}
+                className="sos-btn sos-btn--outline sos-btn--sm"
                 onClick={() => handleExportExcel(true)}
                 disabled={exporting}
                 title={`Xuất toàn bộ ${totalCount} sự kiện nhật ký ra file Excel (.xlsx)`}
@@ -478,8 +466,7 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ user }) => {
 
             <button
               type="button"
-              className="sos-btn-action"
-              style={{ backgroundColor: '#1e293b', color: '#f1f5f9', border: '1px solid #475569' }}
+              className="sos-btn sos-btn--outline sos-btn--sm"
               onClick={loadLogs}
             >
               <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
@@ -490,7 +477,28 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ user }) => {
 
         {/* THANH CÔNG CỤ BỘ LỌC VÀ TÌM KIẾM */}
         <div className="sos-audit-toolbar">
-          <div className="sos-filter-tabs" style={{ marginBottom: 0 }}>
+          <div className="sos-filter-tabs" style={{ marginBottom: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <label
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 12.5,
+                fontWeight: 600,
+                color: 'var(--dm-text-secondary)',
+                cursor: 'pointer',
+                marginRight: 4,
+              }}
+            >
+              <TableSelectAllCheckbox
+                checked={logSelection.allVisibleSelected}
+                indeterminate={logSelection.someVisibleSelected}
+                disabled={filteredLogs.length === 0}
+                onChange={logSelection.toggleSelectVisible}
+                title="Chọn tất cả nhật ký đang lọc"
+              />
+              <span>Chọn tất cả</span>
+            </label>
             <button
               type="button"
               className={`sos-btn-filter-pill ${auditRoleFilter === 'ALL' ? 'active' : ''}`}
@@ -540,7 +548,7 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ user }) => {
             {auditSearchTerm && (
               <button
                 type="button"
-                style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer' }}
+                style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'transparent', border: 'none', color: 'var(--dm-text-muted)', cursor: 'pointer' }}
                 onClick={() => setAuditSearchTerm('')}
               >
                 <X size={14} />
@@ -549,9 +557,20 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ user }) => {
           </div>
         </div>
 
+        <TableBulkActionBar
+          selectedCount={logSelection.selectedCount}
+          totalFilteredCount={filteredLogs.length}
+          unitLabel="sự kiện"
+          onSelectAllFiltered={logSelection.selectAllFiltered}
+          onClearSelection={logSelection.clearSelection}
+          onExportSelected={() => handleExportExcel(false, true)}
+        />
+
         {/* DANH SÁCH DÒNG THỜI GIAN KẾT NỐI */}
-        {filteredLogs.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '40px 20px', color: '#94a3b8' }}>
+        {loading && auditLogs.length === 0 ? (
+          <SyncLogoLoader size="md" message="Đang tải nhật ký hoạt động..." />
+        ) : filteredLogs.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--dm-text-muted)' }}>
             <History size={40} style={{ margin: '0 auto 12px auto', opacity: 0.4 }} />
             <div style={{ fontSize: '15px', fontWeight: 600, color: '#cbd5e1', marginBottom: '6px' }}>
               Không tìm thấy sự kiện tác chiến phù hợp
@@ -683,8 +702,13 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ user }) => {
                   <div className="sos-audit-card">
                     {/* 1. Hàng thông tin người thực hiện gồm bốn cột */}
                     <div className="sos-audit-actor-grid">
-                      {/* Cột 1: avatar tròn 40px, họ tên đậm, badge vai trò nhỏ bên dưới tên */}
+                      {/* Cột 1: checkbox chọn + avatar tròn 40px, họ tên đậm, badge vai trò nhỏ bên dưới tên */}
                       <div className="sos-audit-col-actor">
+                        <TableRowCheckbox
+                          checked={logSelection.isSelected(log._id)}
+                          onChange={() => logSelection.toggleRow(log._id)}
+                          ariaLabel={`Chọn sự kiện ${actionText}`}
+                        />
                         <div className="sos-audit-col-avatar">{initialLetter}</div>
                         <div className="sos-audit-col-actor-info">
                           <span className="sos-audit-col-name" title={actorName !== '—' ? actorName : undefined}>

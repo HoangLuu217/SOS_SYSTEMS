@@ -20,13 +20,24 @@ import {
   FilterX,
 } from 'lucide-react';
 import type { User } from '@/types/auth';
-import { fetchAdminUsers, verifyRescuer } from '@/api';
+import { fetchAdminUsers, verifyRescuer, deleteAdminUser } from '@/api';
 import { domainDService } from '@/services/domainDService';
 import { useAdministrativeFilter } from '@/hooks/useAdministrativeFilter';
 import { toast } from '@/components/common/toast';
-import { SearchableSelect } from '@/components/common/SearchableSelect';
+import { DaNangAreaSelect } from '@/components/common/DaNangAreaSelect';
+import {
+  ExcelExportButton,
+  TableBulkActionBar,
+  TableRowCheckbox,
+  TableSelectAllCheckbox,
+  runBulkOperation,
+  useTableSelection,
+} from '@/components/common/TableBulkKit';
+import { exportTableToExcel } from '@/utils/tableExcelExport';
 import { onRescuerApplicationSubmitted, onRescuerVerificationChanged } from '@/services/socketService';
 import { SKILL_LABELS, getApplicantInitials } from './rescuersConstants';
+import { DetailSheet } from '@/components/common/DetailSheet';
+import { SyncLogoLoader } from '@/components/common/SyncLogoLoader';
 import './RescuerApprovalView.css';
 
 export interface RescuerApprovalViewProps {
@@ -129,7 +140,7 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
 
   // 2. States dữ liệu
   const [applicants, setApplicants] = useState<RescuerApplicant[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [refreshSpin, setRefreshSpin] = useState(false);
   // Hook bộ lọc hành chính toàn quốc từ API
   const {
@@ -171,7 +182,6 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
 
   // 5. Drawer & Modals
   const [selectedApplicant, setSelectedApplicant] = useState<RescuerApplicant | null>(null);
-  const [isDrawerClosing, setIsDrawerClosing] = useState(false);
 
   // Modals hành động
   const [isApproveModalOpen, setIsApproveModalOpen] = useState(false);
@@ -188,21 +198,15 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
 
   // Mở drawer chi tiết
   const handleOpenDetail = (app: RescuerApplicant) => {
-    setIsDrawerClosing(false);
     setSelectedApplicant(app);
   };
 
   // Đóng drawer
   const handleCloseDetail = useCallback(() => {
-    if (isDrawerClosing) return;
-    setIsDrawerClosing(true);
-    setTimeout(() => {
-      setSelectedApplicant(null);
-      setIsDrawerClosing(false);
-    }, 200);
-  }, [isDrawerClosing]);
+    setSelectedApplicant(null);
+  }, []);
 
-  // Phím Esc để đóng drawer & modal
+  // Phím Esc để đóng các modal con trước khi đóng drawer
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -216,7 +220,7 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
           setIsRejectModalOpen(false);
         } else if (isSupplementModalOpen) {
           setIsSupplementModalOpen(false);
-        } else if (selectedApplicant && !isDrawerClosing) {
+        } else if (selectedApplicant) {
           handleCloseDetail();
         }
       }
@@ -230,7 +234,6 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
     isRejectModalOpen,
     isSupplementModalOpen,
     selectedApplicant,
-    isDrawerClosing,
     handleCloseDetail,
   ]);
 
@@ -511,6 +514,85 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
     const start = (currentPage - 1) * pageSize;
     return filteredApplicants.slice(start, start + pageSize);
   }, [filteredApplicants, currentPage, pageSize]);
+
+  const appVisibleIds = useMemo(() => paginatedApplicants.map((a) => a.id), [paginatedApplicants]);
+  const appFilteredIds = useMemo(() => filteredApplicants.map((a) => a.id), [filteredApplicants]);
+  const appSelection = useTableSelection(appVisibleIds, appFilteredIds);
+
+  const handleExportApplicantsExcel = (onlySelected = false) => {
+    const rows = onlySelected
+      ? filteredApplicants.filter((a) => appSelection.isSelected(a.id))
+      : filteredApplicants;
+    const statusVi: Record<string, string> = {
+      PENDING: 'Chờ duyệt',
+      IN_REVIEW: 'Đang thẩm định',
+      REQUIRES_UPDATE: 'Cần bổ sung',
+      VERIFIED: 'Đã duyệt',
+      REJECTED: 'Từ chối',
+    };
+    exportTableToExcel({
+      title: 'DANH SÁCH HỒ SƠ CỨU HỘ VIÊN',
+      sheetName: 'Ho_so_cuu_ho',
+      fileNamePrefix: 'Ho_so_cuu_ho_vien',
+      rows,
+      columns: [
+        { header: 'STT', width: 7, align: 'center', value: (_, i) => i + 1 },
+        { header: 'Họ tên', width: 24, value: (a) => a.fullName || '—' },
+        { header: 'SĐT', width: 15, value: (a) => a.phone || '—' },
+        { header: 'Email', width: 26, value: (a) => a.email || '—' },
+        { header: 'CCCD', width: 18, value: (a) => a.idNumber || '—' },
+        { header: 'Địa bàn', width: 28, value: (a) => a.areaName || '—' },
+        {
+          header: 'Kỹ năng',
+          width: 30,
+          value: (a) => (a.skills || []).map((s) => SKILL_LABELS[s] || s).join(', ') || '—',
+        },
+        {
+          header: 'Ngày đăng ký',
+          width: 16,
+          align: 'center',
+          value: (a) => (a.submittedAt ? new Date(a.submittedAt).toLocaleDateString('vi-VN') : '—'),
+        },
+        {
+          header: 'Trạng thái',
+          width: 16,
+          align: 'center',
+          value: (a) => statusVi[a.status] || a.status,
+        },
+      ],
+    });
+    toast.success(`Đã xuất ${rows.length} hồ sơ cứu hộ ra file Excel.`, 'Xuất Excel');
+  };
+
+  const handleBulkRejectApplicants = async () => {
+    const ids = Array.from(appSelection.selectedIds);
+    const { succeeded, failed } = await runBulkOperation(ids, (id) =>
+      verifyRescuer(id, 'REJECTED', 'Đóng / từ chối hàng loạt bởi Ban chỉ huy')
+    );
+    if (succeeded.length > 0) {
+      setApplicants((prev) =>
+        prev.map((a) => (succeeded.includes(a.id) ? { ...a, status: 'REJECTED' } : a))
+      );
+      toast.success(`Đã đóng / từ chối ${succeeded.length} hồ sơ cứu hộ.`);
+    }
+    if (failed.length > 0) {
+      toast.warning(`${failed.length} hồ sơ không thể cập nhật.`);
+    }
+    appSelection.clearSelection();
+  };
+
+  const handleBulkDeleteApplicants = async () => {
+    const ids = Array.from(appSelection.selectedIds);
+    const { succeeded, failed } = await runBulkOperation(ids, (id) => deleteAdminUser(id));
+    if (succeeded.length > 0) {
+      setApplicants((prev) => prev.filter((a) => !succeeded.includes(a.id)));
+      toast.success(`Đã xóa ${succeeded.length} hồ sơ khỏi hệ thống.`);
+    }
+    if (failed.length > 0) {
+      toast.warning(`${failed.length} hồ sơ không thể xóa.`);
+    }
+    appSelection.clearSelection();
+  };
 
   // 8. Xử lý nghiệp vụ: Phê duyệt hồ sơ
   const handleConfirmApproval = async () => {
@@ -798,38 +880,15 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
           <div className="ra-toolbar-controls">
             {/* Bộ lọc địa bàn Đà Nẵng: Dành riêng cho Quản trị viên (Admin) */}
             {isAdmin && (
-              <SearchableSelect
+              <DaNangAreaSelect
                 className="ra-filter-select"
-                ariaLabel="Lọc theo Quận / Huyện / Xã / Phường tại Đà Nẵng"
-                title="Lọc theo Quận / Huyện / Xã / Phường tại Đà Nẵng"
-                searchPlaceholder="Tìm nhanh địa bàn Đà Nẵng..."
+                wards={wards}
+                loading={wardsLoading}
                 value={areaFilter}
                 onChange={(val) => {
                   setAreaFilter(val);
                   setCurrentPage(1);
                 }}
-                triggerStyle={{
-                  minWidth: 215,
-                  fontWeight: 700,
-                  borderColor: areaFilter !== 'ALL' ? '#0284c7' : undefined,
-                  background: areaFilter !== 'ALL' ? '#f0f9ff' : undefined,
-                  color: areaFilter !== 'ALL' ? '#0369a1' : undefined,
-                }}
-                options={[
-                  {
-                    value: 'ALL',
-                    label: wardsLoading
-                      ? '⏳ Đang tải địa bàn Đà Nẵng...'
-                      : `📍 Tất cả địa bàn Đà Nẵng (${wards.length})`,
-                    keywords: 'tat ca toan thanh pho da nang',
-                  },
-                  ...wards.map((ward) => ({
-                    value: ward.id,
-                    label: `${ward.type === 'DISTRICT' ? '🏛️' : '📍'} ${ward.name}${ward.code ? ` (${ward.code})` : ''}`,
-                    badgeText: ward.code || undefined,
-                    keywords: `${ward.name} ${ward.code || ''}`,
-                  })),
-                ]}
               />
             )}
 
@@ -912,9 +971,9 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
                   padding: '7px 12px',
                   fontSize: 12.5,
                   fontWeight: 600,
-                  color: '#dc2626',
-                  background: '#fef2f2',
-                  border: '1px solid #fecaca',
+                  color: 'var(--dm-red-text)',
+                  background: 'var(--dm-red-bg)',
+                  border: '1px solid var(--dm-red-border)',
                   borderRadius: 8,
                   cursor: 'pointer',
                   whiteSpace: 'nowrap',
@@ -926,29 +985,40 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
               </button>
             )}
 
-            <button
-              className="ra-refresh-btn"
-              onClick={handleRefresh}
-              title="Làm mới dữ liệu từ máy chủ"
-              disabled={refreshSpin}
-              style={{ marginLeft: 'auto' }}
-            >
-              <RefreshCw size={14} className={refreshSpin ? 'spin' : ''} />
-              <span>Làm mới</span>
-            </button>
+            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <ExcelExportButton
+                onClick={() => handleExportApplicantsExcel(false)}
+                disabled={filteredApplicants.length === 0}
+              />
+              <button
+                className="ra-refresh-btn"
+                onClick={handleRefresh}
+                title="Làm mới dữ liệu từ máy chủ"
+                disabled={refreshSpin}
+              >
+                <RefreshCw size={14} className={refreshSpin ? 'spin' : ''} />
+                <span>Làm mới</span>
+              </button>
+            </div>
           </div>
         </div>
+
+        <TableBulkActionBar
+          selectedCount={appSelection.selectedCount}
+          totalFilteredCount={filteredApplicants.length}
+          unitLabel="hồ sơ"
+          onSelectAllFiltered={appSelection.selectAllFiltered}
+          onClearSelection={appSelection.clearSelection}
+          onCloseSelected={handleBulkRejectApplicants}
+          closeLabel="Đóng / Từ chối"
+          onDeleteSelected={isAdmin ? handleBulkDeleteApplicants : undefined}
+          onExportSelected={() => handleExportApplicantsExcel(true)}
+        />
 
         {/* 4. BẢNG DỮ LIỆU */}
         <div className="ra-table-wrap">
           {loading ? (
-            <div style={{ padding: '20px 0' }}>
-              <div className="ra-skeleton-row" />
-              <div className="ra-skeleton-row" />
-              <div className="ra-skeleton-row" />
-              <div className="ra-skeleton-row" />
-              <div className="ra-skeleton-row" />
-            </div>
+            <SyncLogoLoader size="md" message="Đang tải danh sách hồ sơ cứu hộ viên..." />
           ) : paginatedApplicants.length === 0 ? (
             <div className="ra-state-container">
               {stats.pending === 0 && statusFilter === 'PENDING' ? (
@@ -985,13 +1055,20 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
             <table className="ra-table">
               <thead>
                 <tr>
-                  <th style={{ width: '24%' }}>ỨNG VIÊN</th>
-                  <th style={{ width: '16%' }}>ĐỊNH DANH</th>
-                  <th style={{ width: '18%' }}>ĐỊA BÀN ĐĂNG KÝ</th>
-                  <th style={{ width: '18%' }}>CHUYÊN MÔN CỨU HỘ</th>
-                  <th style={{ width: '14%' }}>NGÀY ĐĂNG KÝ</th>
-                  <th style={{ width: '14%' }}>TRẠNG THÁI</th>
-                  <th style={{ width: '8%', textAlign: 'center' }}>THAO TÁC</th>
+                  <th className="sos-checkbox-col">
+                    <TableSelectAllCheckbox
+                      checked={appSelection.allVisibleSelected}
+                      indeterminate={appSelection.someVisibleSelected}
+                      onChange={appSelection.toggleSelectVisible}
+                    />
+                  </th>
+                  <th style={{ width: '23%' }}>Ứng viên</th>
+                  <th style={{ width: '15%' }}>Định danh</th>
+                  <th style={{ width: '18%' }}>Địa bàn đăng ký</th>
+                  <th style={{ width: '18%' }}>Chuyên môn cứu hộ</th>
+                  <th style={{ width: '12%' }}>Ngày đăng ký</th>
+                  <th style={{ width: '11%' }}>Trạng thái</th>
+                  <th style={{ width: '8%', textAlign: 'center' }}>Thao tác</th>
                 </tr>
               </thead>
               <tbody>
@@ -1005,6 +1082,13 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
                       style={{ cursor: 'pointer' }}
                       title="Bấm để xem chi tiết hồ sơ thẩm định của ứng viên này"
                     >
+                      <td className="sos-checkbox-col" onClick={(e) => e.stopPropagation()}>
+                        <TableRowCheckbox
+                          checked={appSelection.isSelected(app.id)}
+                          onChange={() => appSelection.toggleRow(app.id)}
+                          ariaLabel={`Chọn hồ sơ ${app.fullName}`}
+                        />
+                      </td>
                       {/* 1. Ứng viên */}
                       <td>
                         <div className="ra-candidate-cell">
@@ -1038,7 +1122,7 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
                             {maskCccd(app.idNumber)}
                           </span>
                           {app.isCccdVerified ? (
-                            <span className="ra-doc-status-badge has-doc" style={{ background: '#ECFDF5', color: '#059669', borderColor: '#A7F3D0' }}>
+                            <span className="ra-doc-status-badge has-doc" style={{ background: 'var(--dm-green-bg)', color: 'var(--dm-green-text)', borderColor: 'var(--dm-green-border)' }}>
                               <CheckCircle2 size={11} /> Đã quét mã thẻ
                             </span>
                           ) : app.hasCccdPhotos ? (
@@ -1219,45 +1303,114 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
         </div>
       </section>
 
-      {/* 6. SLIDE-OVER DRAWER CHI TIẾT HỒ SƠ (740px) */}
-      {selectedApplicant && (
-        <div className="ra-drawer-backdrop" onClick={handleCloseDetail}>
-          <div
-            className={`ra-drawer ${isDrawerClosing ? 'closing' : ''}`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header Drawer */}
-            <div className="ra-drawer-header">
-              <div className="ra-drawer-title-wrap">
-                <h3 className="ra-drawer-title">CHI TIẾT HỒ SƠ CỨU HỘ VIÊN</h3>
-                {selectedApplicant.status === 'PENDING' && (
-                  <span className="ra-status-badge pending">Chờ duyệt</span>
-                )}
-                {selectedApplicant.status === 'IN_REVIEW' && (
-                  <span className="ra-status-badge in_review">Đang thẩm định</span>
-                )}
-                {selectedApplicant.status === 'REQUIRES_UPDATE' && (
-                  <span className="ra-status-badge requires_update">Yêu cầu bổ sung</span>
-                )}
-                {selectedApplicant.status === 'VERIFIED' && (
-                  <span className="ra-status-badge verified">Đã duyệt</span>
-                )}
-                {selectedApplicant.status === 'REJECTED' && (
-                  <span className="ra-status-badge rejected">Từ chối</span>
-                )}
-              </div>
+      {/* 6. SLIDE-OVER DRAWER CHI TIẾT HỒ SƠ (Chronicle DetailSheet) */}
+      <DetailSheet
+        open={Boolean(selectedApplicant)}
+        onOpenChange={(open) => {
+          if (
+            !open &&
+            !zoomedImage &&
+            !isApproveModalOpen &&
+            !isRejectModalOpen &&
+            !isRevokeModalOpen &&
+            !isSupplementModalOpen
+          ) {
+            handleCloseDetail();
+          }
+        }}
+        size="2xl"
+        icon={<FileCheck className="size-4" />}
+        title={selectedApplicant?.fullName || 'Chi tiết hồ sơ cứu hộ viên'}
+        description={
+          selectedApplicant
+            ? `Hồ sơ cứu hộ viên • ${selectedApplicant.areaName || 'Chưa rõ địa bàn'}`
+            : undefined
+        }
+        badges={
+          selectedApplicant && (
+            <>
+              {selectedApplicant.status === 'PENDING' && (
+                <span className="ra-status-badge pending">Chờ duyệt</span>
+              )}
+              {selectedApplicant.status === 'IN_REVIEW' && (
+                <span className="ra-status-badge in_review">Đang thẩm định</span>
+              )}
+              {selectedApplicant.status === 'REQUIRES_UPDATE' && (
+                <span className="ra-status-badge requires_update">Yêu cầu bổ sung</span>
+              )}
+              {selectedApplicant.status === 'VERIFIED' && (
+                <span className="ra-status-badge verified">Đã duyệt</span>
+              )}
+              {selectedApplicant.status === 'REJECTED' && (
+                <span className="ra-status-badge rejected">Từ chối</span>
+              )}
+            </>
+          )
+        }
+        footer={
+          selectedApplicant && (
+            <div className="w-full">
+              {selectedApplicant.status === 'VERIFIED' ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', flexWrap: 'wrap' }}>
+                  <div className="ra-resolved-banner verified" style={{ flex: 1 }}>
+                    <CheckCircle2 size={18} />
+                    <span>
+                      Hồ sơ đã được phê duyệt tư cách Cứu hộ viên. Ứng viên đủ điều kiện hoạt động
+                      và tham gia Đội cứu hộ trên địa bàn.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="ra-btn ra-btn-danger ra-revoke-btn"
+                    onClick={() => {
+                      setRevokeReasonText('');
+                      setIsRevokeModalOpen(true);
+                    }}
+                    title="Thu hồi tư cách Cứu hộ viên và chuyển về vai trò Người dân"
+                    disabled={submittingAction}
+                  >
+                    <XCircle size={15} />
+                    <span>Thu hồi quyền cứu hộ</span>
+                  </button>
+                </div>
+              ) : selectedApplicant.status === 'REJECTED' ? (
+                <div className="ra-resolved-banner rejected">
+                  <XCircle size={18} />
+                  <span>
+                    Hồ sơ đã bị từ chối / thu hồi quyền. Lý do:{' '}
+                    {selectedApplicant.rejectionReason || 'Không đủ điều kiện tiêu chuẩn.'}
+                  </span>
+                </div>
+              ) : (
+                <div className="ra-actions-row">
+                  <button
+                    className="ra-btn ra-btn-danger"
+                    onClick={() => {
+                      setRejectionReasonText('');
+                      setIsRejectModalOpen(true);
+                    }}
+                    disabled={submittingAction}
+                  >
+                    <XCircle size={15} />
+                    <span>Từ chối hồ sơ</span>
+                  </button>
 
-              <button
-                className="ra-drawer-close-btn"
-                onClick={handleCloseDetail}
-                title="Đóng (ESC)"
-              >
-                <X size={18} />
-              </button>
+                  <button
+                    className="ra-btn ra-btn-primary"
+                    onClick={() => setIsApproveModalOpen(true)}
+                    disabled={submittingAction}
+                  >
+                    <CheckCircle2 size={15} />
+                    <span>Phê duyệt hồ sơ</span>
+                  </button>
+                </div>
+              )}
             </div>
-
-            {/* Body Drawer — Phương án 1: Tối giản phẳng (Linear / Apple Inset) */}
-            <div className="ra-drawer-body ra-drawer-body--minimal">
+          )
+        }
+      >
+        {selectedApplicant && (
+          <div className="ra-drawer-body ra-drawer-body--minimal">
               {/* 1. Hero Summary Card */}
               <div className="ra-hero-summary">
                 <div className="ra-hero-top">
@@ -1340,7 +1493,7 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
                   <div className="ra-flat-grid-2">
                     <div className="ra-kv-item">
                       <span className="ra-kv-label">Địa bàn đăng ký hoạt động</span>
-                      <span className="ra-kv-value" style={{ color: '#15803d' }}>
+                      <span className="ra-kv-value" style={{ color: 'var(--dm-green-text)' }}>
                         {selectedApplicant.areaName || 'Chưa có thông tin địa bàn'}
                       </span>
                     </div>
@@ -1429,7 +1582,7 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
                           </span>
                         ))
                       ) : (
-                        <span style={{ fontSize: 13, color: '#94a3b8' }}>Chưa cập nhật kỹ năng cụ thể</span>
+                        <span style={{ fontSize: 13, color: 'var(--dm-text-muted)' }}>Chưa cập nhật kỹ năng cụ thể</span>
                       )}
                     </div>
                   </div>
@@ -1516,71 +1669,8 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
                 </div>
               </div>
             </div>
-
-            {/* Sticky Action Footer */}
-            <div className="ra-drawer-footer">
-              {selectedApplicant.status === 'VERIFIED' ? (
-                <div className="ra-verified-footer-wrap">
-                  <div className="ra-resolved-banner verified" style={{ flex: 1 }}>
-                    <CheckCircle2 size={18} />
-                    <span>
-                      Hồ sơ đã được phê duyệt tư cách Cứu hộ viên. Ứng viên đủ điều kiện hoạt động
-                      và tham gia Đội cứu hộ trên địa bàn.
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="ra-btn ra-btn-danger ra-revoke-btn"
-                    onClick={() => {
-                      setRevokeReasonText('');
-                      setIsRevokeModalOpen(true);
-                    }}
-                    title="Thu hồi tư cách Cứu hộ viên và chuyển về vai trò Người dân"
-                    disabled={submittingAction}
-                  >
-                    <XCircle size={15} />
-                    <span>Thu hồi quyền cứu hộ</span>
-                  </button>
-                </div>
-              ) : selectedApplicant.status === 'REJECTED' ? (
-                <div className="ra-resolved-banner rejected">
-                  <XCircle size={18} />
-                  <span>
-                    Hồ sơ đã bị từ chối / thu hồi quyền. Lý do: {selectedApplicant.rejectionReason || 'Không đủ điều kiện tiêu chuẩn.'}
-                  </span>
-                </div>
-              ) : (
-                <div className="ra-actions-row">
-                  {/* Nút từ chối */}
-                  <button
-                    className="ra-btn ra-btn-danger"
-                    onClick={() => {
-                      setRejectionReasonText('');
-                      setIsRejectModalOpen(true);
-                    }}
-                    disabled={submittingAction}
-                  >
-                    <XCircle size={15} />
-                    <span>Từ chối hồ sơ</span>
-                  </button>
-
-
-
-                  {/* Nút phê duyệt chính */}
-                  <button
-                    className="ra-btn ra-btn-primary"
-                    onClick={() => setIsApproveModalOpen(true)}
-                    disabled={submittingAction}
-                  >
-                    <CheckCircle2 size={15} />
-                    <span>Phê duyệt hồ sơ</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+        )}
+      </DetailSheet>
 
       {/* 7. MODAL XÁC NHẬN PHÊ DUYỆT */}
       {isApproveModalOpen && selectedApplicant && (
@@ -1596,31 +1686,31 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
               </p>
               <div
                 style={{
-                  background: '#f8fafc',
-                  border: '1px solid #cbd5e1',
+                  background: 'var(--dm-surface-subtle)',
+                  border: '1px solid var(--dm-border-strong)',
                   borderRadius: 8,
                   padding: '12px 16px',
                 }}
               >
-                <div style={{ fontSize: 16, fontWeight: 800, color: '#1e3a8a' }}>
+                <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--dm-blue-text)' }}>
                   {selectedApplicant.fullName}
                 </div>
-                <div style={{ fontSize: 13, color: '#64748b', marginTop: 2 }}>
+                <div style={{ fontSize: 13, color: 'var(--dm-text-muted)', marginTop: 2 }}>
                   Số CCCD: {selectedApplicant.idNumber} • SĐT: {selectedApplicant.phone}
                 </div>
-                <div style={{ fontSize: 12.5, color: '#15803d', marginTop: 4, fontWeight: 600 }}>
+                <div style={{ fontSize: 12.5, color: 'var(--dm-green-text)', marginTop: 4, fontWeight: 600 }}>
                   Địa bàn: {selectedApplicant.areaName}
                 </div>
               </div>
 
               <div
                 style={{
-                  background: '#eff6ff',
-                  border: '1px solid #bfdbfe',
+                  background: 'var(--dm-blue-bg)',
+                  border: '1px solid var(--dm-blue-border)',
                   borderRadius: 8,
                   padding: '10px 14px',
                   fontSize: 12.5,
-                  color: '#1d4ed8',
+                  color: 'var(--dm-blue-text)',
                   lineHeight: 1.4,
                 }}
               >
@@ -1709,7 +1799,7 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
                   rút khỏi mọi Đội cứu hộ đang tham gia và tài khoản lập tức chuyển về vai trò <strong>Người dân (CITIZEN)</strong>.
                 </div>
               </div>
-              <p style={{ marginTop: 14, marginBottom: 6, fontWeight: 700, fontSize: 13, color: '#0f172a' }}>
+              <p style={{ marginTop: 14, marginBottom: 6, fontWeight: 700, fontSize: 13, color: 'var(--dm-text-strong)' }}>
                 Lý do thu hồi quyền (bắt buộc):
               </p>
               <textarea
@@ -1797,7 +1887,7 @@ export const RescuerApprovalView: React.FC<RescuerApprovalViewProps> = ({ user }
                 justifyContent: 'space-between',
                 alignItems: 'center',
                 padding: '12px 18px',
-                borderBottom: '1px solid #e2e8f0',
+                borderBottom: '1px solid var(--dm-border)',
               }}
             >
               <span style={{ fontWeight: 700, fontSize: 14 }}>{zoomedImage.title}</span>
